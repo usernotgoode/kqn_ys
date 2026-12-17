@@ -509,14 +509,14 @@ func (m *RearMotionEngine) Detail(mono float64, manualFreq *float64) MotionDetai
 // CheckTravelTimeout 允许在限位通信短暂抖动期仍强制检查单程行走超时。
 func (m *RearMotionEngine) CheckTravelTimeout(mono float64) error {
 	if m.phase == "travel" && m.params.MaxTravelSeconds != nil && (mono-m.travelStartedAt) > *m.params.MaxTravelSeconds {
-		return errors.New("门架单程行走超时未触发行程开关，移动喷淋已停止。")
+		return errors.New("门架单程行走超时未触发行程开关，触发移动喷淋停机流程。")
 	}
 	return nil
 }
 
 func (m *RearMotionEngine) Step(frontTriggered, rearTriggered bool, mono float64, manualFreq *float64, stoppedConfirmed bool) (targetFreq float64, targetSpray bool, err error) {
 	if frontTriggered && rearTriggered {
-		return 0, false, errors.New("前后行程开关同时触发，移动喷淋已安全停止。")
+		return 0, false, errors.New("前后行程开关同时触发，触发移动喷淋停机流程。")
 	}
 	if m.phase == "stopping" {
 		if m.appliedFreq != 0 || m.appliedSpray || !stoppedConfirmed {
@@ -548,14 +548,14 @@ func (m *RearMotionEngine) Step(frontTriggered, rearTriggered bool, mono float64
 	if originActive {
 		m.clearSince = nil
 		if m.leftOrigin {
-			return 0, false, errors.New("行程开关信号异常，移动喷淋已停止。")
+			return 0, false, errors.New("行程开关信号异常，触发移动喷淋停机流程。")
 		}
 		m.seenOrigin = true
 		if m.originActiveSince == nil {
 			cp := mono
 			m.originActiveSince = &cp
 		} else if mono-*m.originActiveSince >= 15.0 {
-			return 0, false, errors.New("门架未离开起点行程开关，移动喷淋已停止。")
+			return 0, false, errors.New("门架未离开起点行程开关，触发移动喷淋停机流程。")
 		}
 	} else {
 		m.originActiveSince = nil
@@ -570,7 +570,7 @@ func (m *RearMotionEngine) Step(frontTriggered, rearTriggered bool, mono float64
 	}
 
 	if m.params.MaxTravelSeconds != nil && (mono-m.travelStartedAt) > *m.params.MaxTravelSeconds {
-		return 0, false, errors.New("门架单程行走超时未触发行程开关，移动喷淋已停止。")
+		return 0, false, errors.New("门架单程行走超时未触发行程开关，触发移动喷淋停机流程。")
 	}
 	freq := m.params.Frequency
 	if manualFreq != nil && *manualFreq > 0 {

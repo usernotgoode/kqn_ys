@@ -969,13 +969,18 @@ func (s *DualHTTPServer) handleAckEvent(w http.ResponseWriter, r *http.Request, 
 		core.WriteError(w, http.StatusNotFound, "报警不存在。")
 		return
 	}
-	var kind string
-	err = s.db.QueryRow(`SELECT kind FROM dual_events WHERE id = ?`, evID).Scan(&kind)
-	if errors.Is(err, sql.ErrNoRows) || (kind != "device_offline" && kind != "sensor_loss" && kind != "output_failure" && kind != "shutdown_output_failed") {
+	var acknowledgedAt string
+	err = s.db.QueryRow(`UPDATE dual_events SET acknowledged_at = COALESCE(acknowledged_at, ?)
+		WHERE id = ? AND kind IN ('device_offline','sensor_loss','output_failure','shutdown_output_failed')
+		RETURNING acknowledged_at`, time.Now().UTC().Format(time.RFC3339Nano), evID).Scan(&acknowledgedAt)
+	if errors.Is(err, sql.ErrNoRows) {
 		core.WriteError(w, http.StatusNotFound, "报警不存在。")
 		return
 	}
-	_, _ = s.db.Exec(`UPDATE dual_events SET acknowledged_at = ? WHERE id = ? AND acknowledged_at IS NULL`, time.Now().UTC().Format(time.RFC3339Nano), evID)
+	if err != nil {
+		core.WriteError(w, http.StatusInternalServerError, "报警确认未能保存，请稍后重试。")
+		return
+	}
 	core.WriteJSON(w, http.StatusOK, map[string]any{"acknowledged": true})
 }
 

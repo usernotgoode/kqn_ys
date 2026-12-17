@@ -1224,12 +1224,17 @@ func (s *AirHTTPServer) handleAckEvent(w http.ResponseWriter, r *http.Request, i
 		core.WriteError(w, http.StatusNotFound, "记录不存在。")
 		return
 	}
-	var exists int
-	if err := s.db.QueryRow(`SELECT 1 FROM air_alarms WHERE id = ?`, alarmID).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+	var acknowledgedAt string
+	err = s.db.QueryRow(`UPDATE air_alarms SET acknowledged_at = COALESCE(acknowledged_at, ?)
+		WHERE id = ? RETURNING acknowledged_at`, time.Now().UTC().Format(time.RFC3339Nano), alarmID).Scan(&acknowledgedAt)
+	if errors.Is(err, sql.ErrNoRows) {
 		core.WriteError(w, http.StatusNotFound, "记录不存在。")
 		return
 	}
-	_, _ = s.db.Exec(`UPDATE air_alarms SET acknowledged_at = ? WHERE id = ? AND acknowledged_at IS NULL`, time.Now().UTC().Format(time.RFC3339Nano), alarmID)
+	if err != nil {
+		core.WriteError(w, http.StatusInternalServerError, "报警确认未能保存，请稍后重试。")
+		return
+	}
 	core.WriteJSON(w, http.StatusOK, map[string]any{"acknowledged": true})
 }
 

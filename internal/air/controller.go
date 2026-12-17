@@ -47,6 +47,8 @@ type outputControlState struct {
 	mustClose       bool
 }
 
+const readingFreshSeconds = 5.0
+
 type RuntimeReading struct {
 	Quality           string         `json:"quality"`
 	Stale             bool           `json:"stale"`
@@ -61,7 +63,7 @@ func freshValueOf(readings map[string]RuntimeReading, deviceID, key string, nowM
 	if !ok || r.Quality != "good" || r.Stale {
 		return nil, false
 	}
-	if r.ReceivedMono <= 0 || nowMono < r.ReceivedMono || (nowMono-r.ReceivedMono) > 5.0 {
+	if r.ReceivedMono <= 0 || nowMono < r.ReceivedMono || (nowMono-r.ReceivedMono) > readingFreshSeconds {
 		return nil, false
 	}
 	val, exists := r.Values[key]
@@ -90,24 +92,24 @@ func boolPtr(b bool) *bool { return &b }
 // - 热源循环泵(1)、热水循环泵(3)：单一开关模式 + 1 号水箱低液位强制关停与锁定保护；
 // - 净水器(2)：只读无开关，完全跟随 3 号补水阀同步启停。
 type TankController struct {
-	settings map[int]TankSettingsRow
-	outputs  map[string]*outputControlState
-	faults   map[int]bool
-	events   []ControllerEvent
+	settings     map[int]TankSettingsRow
+	outputs      map[string]*outputControlState
+	faults       map[int]bool
+	events       []ControllerEvent
+	monitored    map[string]bool
+	monitorSince float64
 }
 
 func NewTankController() *TankController {
 	outs := make(map[string]*outputControlState)
-	faults := make(map[int]bool)
-	for tid, t := range Tanks {
+	for _, t := range Tanks {
 		outs[t.ValveID] = &outputControlState{}
 		outs[t.DeviceID] = &outputControlState{}
-		faults[tid] = true
 	}
 	return &TankController{
 		settings: make(map[int]TankSettingsRow),
 		outputs:  outs,
-		faults:   faults,
+		faults:   make(map[int]bool),
 	}
 }
 
@@ -531,6 +533,40 @@ func (c *TankController) stepPurifier(tank TankRoleMap, current *bool, v3Current
 	}
 }
 
+// 配置激活后只监视已接入设备。隔离运行不因缺少外设产生报警或恢复事件。
+func (c *TankController) resetMonitoring(devices []ConfiguredDevice, isolated bool, now float64) {
+	c.monitored = make(map[string]bool)
+	c.monitorSince = now
+	clear(c.faults)
+	if !isolated {
+		for _, d := range devices {
+			c.monitored[d.ID] = d.Enabled
+		}
+	}
+}
+
+func (c *TankController) observeTank(tank TankRoleMap, writable map[string]bool, level *float64, valveFB, deviceFB *bool, now float64) {
+	enabled := c.monitored
+	if enabled == nil {
+		enabled = writable
+	}
+	valve, device := enabled[tank.ValveID], enabled[tank.DeviceID]
+	levelExpected := enabled[tank.LevelID] || (valve && c.settings[tank.TankID].Mode != "manual")
+	if !levelExpected && !valve && !device {
+		return
+	}
+	fault := (levelExpected && level == nil) ||
+		(valve && (!writable[tank.ValveID] || valveFB == nil)) ||
+		(device && (!writable[tank.DeviceID] || deviceFB == nil))
+	previous, known := c.faults[tank.TankID]
+	// 初始未知只等待首个采样窗口。首次有效也要对账，关闭重启前未恢复的记录。
+	if (known && previous == fault) || (!known && fault && now-c.monitorSince < readingFreshSeconds) {
+		return
+	}
+	c.events = append(c.events, ControllerEvent{TankID: tank.TankID, HasTank: true, Fault: fault})
+	c.faults[tank.TankID] = fault
+}
+
 func (c *TankController) Step(readings map[string]RuntimeReading, writable map[string]bool, nowMono float64) []WriteRequest {
 	var requests []WriteRequest
 	levels := make(map[int]*float64, 3)
@@ -550,14 +586,7 @@ func (c *TankController) Step(readings map[string]RuntimeReading, writable map[s
 		valveFB[tid] = vfb
 		devFB[tid] = dfb
 
-		valveOK := writable[tank.ValveID] && vfb != nil
-		deviceOK := !writable[tank.DeviceID] || dfb != nil
-		ready := lvl != nil && valveOK && deviceOK
-		fault := !ready
-		if c.faults[tid] != fault {
-			c.events = append(c.events, ControllerEvent{TankID: tid, HasTank: true, Fault: fault})
-			c.faults[tid] = fault
-		}
+		c.observeTank(tank, writable, lvl, vfb, dfb, nowMono)
 		c.stepValve(tid, tank, cfg, lvl, vfb, readings, writable, nowMono, &requests)
 	}
 

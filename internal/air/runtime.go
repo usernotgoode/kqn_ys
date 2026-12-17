@@ -197,6 +197,9 @@ func (rt *AirRuntime) ReloadFromDB() error {
 	}
 	rt.acqIntervalSec = acqSec
 	rt.ctrl.Configure(tanks)
+	if cfgChanged || rt.ctrl.monitored == nil {
+		rt.ctrl.resetMonitoring(devs, rt.isolated, rt.Mono())
+	}
 	if cfgChanged {
 		rt.readings = make(map[string]RuntimeReading)
 	}
@@ -255,7 +258,7 @@ func (rt *AirRuntime) Snapshot() (readings map[string]RuntimeReading, writable [
 	readings = make(map[string]RuntimeReading, len(rt.readings))
 	for k, r := range rt.readings {
 		cp := r
-		stale := r.ReceivedMono <= 0 || now < r.ReceivedMono || (now-r.ReceivedMono) > 5.0 || r.Stale
+		stale := r.ReceivedMono <= 0 || now < r.ReceivedMono || (now-r.ReceivedMono) > readingFreshSeconds || r.Stale
 		cp.Stale = stale
 		cp.FeedbackConfirmed = cp.Quality == "good" && !stale
 		if r.Values != nil {
@@ -747,7 +750,7 @@ func (rt *AirRuntime) persistControllerEvents(events []ControllerEvent, hasWrita
 			errFind := rt.db.QueryRow(`SELECT id FROM air_alarms WHERE device = ? AND recovered_at IS NULL ORDER BY id DESC LIMIT 1`, tankName).Scan(&activeID)
 			hadActive := errFind == nil && activeID > 0
 			if ev.Fault && !hadActive {
-				_, _ = rt.db.Exec(`INSERT INTO air_alarms(recorded_at, device, message, level) VALUES(?, ?, '水位或设备反馈异常，已请求关闭设备。', 'warning')`,
+				_, _ = rt.db.Exec(`INSERT INTO air_alarms(recorded_at, device, message, level) VALUES(?, ?, '水位或已接入设备的反馈不可用，请检查采集状态。', 'warning')`,
 					nowISO, tankName)
 			} else if !ev.Fault && hadActive {
 				_, _ = rt.db.Exec(`UPDATE air_alarms SET recovered_at = ? WHERE device = ? AND recovered_at IS NULL`, nowISO, tankName)

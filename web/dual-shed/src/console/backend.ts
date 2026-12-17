@@ -344,7 +344,7 @@ export async function saveEquipmentConfiguration(draft: ConfigRow[], base: numbe
 }
 export async function refreshAlarms() {
   const events = (await api("events?limit=1000")).items.reverse();
-  type TrackedAlarm = (typeof alarms)[number] & { shutdownOutput?: string };
+  type TrackedAlarm = (typeof alarms)[number] & { shutdownOutput?: string; sensorTask?: string };
   const items: TrackedAlarm[] = [];
   for (const event of events) {
     if (["sensor_loss", "output_failure", "shutdown_output_failed"].includes(event.kind)) {
@@ -354,9 +354,10 @@ export async function refreshAlarms() {
         id: String(event.id),
         at: Date.parse(event.recorded_at),
         shed: event.data.shed,
-        device: outDev?.name || "自动养护",
+        device: event.kind === "sensor_loss" ? "温湿度测点" : outDev?.name || "自动养护",
         level: "严重",
-        text: event.kind === "sensor_loss" ? (event.data.message || "全部启用测点断连满 60 秒，已关闭蒸汽球阀（养护任务继续运行）") : event.kind === "shutdown_output_failed" ? "设备关闭失败，请检查设备" : (event.data.message || "设备输出失败，请检查设备"),
+        text: event.kind === "sensor_loss" ? (event.data.message || "温湿度测点数据不完整，请检查采集状态。") : event.kind === "shutdown_output_failed" ? "设备关闭失败，请检查设备" : (event.data.message || "设备输出失败，请检查设备"),
+        ...(event.kind === "sensor_loss" && event.data.task_id ? { sensorTask: event.data.task_id } : {}),
         status: event.acknowledged_at ? "已确认" : "未确认",
         ended: null,
         ...(outId ? { shutdownOutput: outId } : {}),
@@ -374,6 +375,14 @@ export async function refreshAlarms() {
       }
     }
     const rawId = String(event.data.device || "");
+    if (event.kind === "device_recovered" && rawId === "front.sensors" && event.data.task_id) {
+      const alarm = items.find(a => a.shed === event.data.shed && a.sensorTask === event.data.task_id && !a.ended);
+      if (alarm) {
+        alarm.status = "已恢复";
+        alarm.ended = Date.parse(event.recorded_at);
+      }
+      continue;
+    }
     const d = devices.find(d => d.id === rawId);
     const isRelay = d?.kind === "relay" || isRelayId(rawId);
     const legacyRelayNames: Record<string, string> = {

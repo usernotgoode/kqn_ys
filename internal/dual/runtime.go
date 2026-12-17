@@ -840,7 +840,7 @@ closeOutputs:
 			allOK = false
 			items[t.out] = EmergencyItem{Status: "failed", Message: err.Error()}
 		} else {
-			items[t.out] = EmergencyItem{Status: "confirmed", Message: "已下发停止指令"}
+			items[t.out] = EmergencyItem{Status: "executed", Message: "停止指令已写入，设备状态待核实。"}
 		}
 	}
 
@@ -1052,7 +1052,7 @@ func (rt *DualRuntime) executeNormalCommand(cmd CommandRecord) {
 				}
 				r, ok := rt.readings[eid]
 				if !ok || r.Quality != "good" || r.SampleMono <= 0 || (now-r.SampleMono) > rt.staleWindowForLocked(eid, 0) {
-					missingExec = append(missingExec, rt.nameOfDevice(eid))
+					missingExec = append(missingExec, rt.nameOfDeviceLocked(eid))
 				}
 			}
 			if len(missingExec) > 0 {
@@ -1703,7 +1703,7 @@ func (rt *DualRuntime) stepAutomaticControl() {
 							rt.frontWaterDrySince = now
 						}
 						if now-rt.frontWaterDrySince >= 3.0 {
-							dryMsg = "雾化供水阀反馈持续关闭满 3 秒，已保护停机关闭雾化器防止干烧。"
+							dryMsg = "雾化供水阀反馈持续关闭满 3 秒，请核查供水及雾化器状态。"
 						}
 					} else {
 						rt.frontWaterDrySince = 0
@@ -1715,7 +1715,7 @@ func (rt *DualRuntime) stepAutomaticControl() {
 						rt.frontWaterOfflineSince = now
 					}
 					if now-rt.frontWaterOfflineSince >= 20.0 {
-						dryMsg = "雾化供水阀持续离线满 20 秒，已保护停机关闭雾化器防止干烧。"
+						dryMsg = "雾化供水阀反馈持续不可用满 20 秒，请核查供水及雾化器状态。"
 					}
 				}
 				if dryMsg != "" {
@@ -1817,6 +1817,12 @@ func (rt *DualRuntime) stepAutomaticControl() {
 					}
 					if !rt.frontSensorLossLogged {
 						rt.frontSensorLossLogged = true
+						missing := "温度和湿度"
+						if tPtr != nil {
+							missing = "湿度"
+						} else if hPtr != nil {
+							missing = "温度"
+						}
 						frontEvents = append(frontEvents, struct {
 							kind string
 							data map[string]any
@@ -1824,7 +1830,7 @@ func (rt *DualRuntime) stepAutomaticControl() {
 							"shed":     "front",
 							"task_id":  t.ID,
 							"degraded": true,
-							"message":  "高温棚全部温湿度测点断连满 60 秒，已安全关闭蒸汽球阀（养护任务继续运行）。",
+							"message":  fmt.Sprintf("高温棚测点数据持续不完整达 %.0f 秒，当前缺少有效%s读数。", sensorLossLimit, missing),
 						}})
 					}
 				}
@@ -1838,7 +1844,7 @@ func (rt *DualRuntime) stepAutomaticControl() {
 						"device":      "front.sensors",
 						"device_name": "高温棚温湿度传感器",
 						"task_id":     t.ID,
-						"message":     "高温棚温湿度传感器读数已恢复，自动控温已恢复。",
+						"message":     "高温棚温度和湿度均已取得有效读数。",
 					}})
 				}
 				rt.frontSensorLossSince = 0
@@ -1875,7 +1881,7 @@ func (rt *DualRuntime) stepAutomaticControl() {
 								"shed":    "front",
 								"output":  "front.valve",
 								"task_id": t.ID,
-								"message": "高温棚电动球阀持续离线满 20 秒，已暂停自动控温（加湿与养护任务继续运行）。",
+								"message": "高温棚电动球阀反馈持续不可用满 20 秒，自动控温暂停。",
 							}})
 						}
 						if tPtr != nil && rt.frontRecipe.Thermal != nil && *tPtr >= rt.frontRecipe.Thermal.MaximumTemperature && !rt.frontValveOvertempLogged {
@@ -1899,7 +1905,7 @@ func (rt *DualRuntime) stepAutomaticControl() {
 						}{"device_recovered", map[string]any{
 							"shed":        "front",
 							"device":      "front.valve",
-							"device_name": rt.nameOfDevice("front.valve"),
+							"device_name": rt.nameOfDeviceLocked("front.valve"),
 							"task_id":     t.ID,
 							"message":     "高温棚电动球阀通信已恢复。",
 						}})
@@ -1929,7 +1935,7 @@ func (rt *DualRuntime) stepAutomaticControl() {
 						rt.frontExecFaultSince[eid] = now
 					}
 					if now-rt.frontExecFaultSince[eid] >= 20.0 {
-						msg := rt.nameOfDevice(eid) + "持续通信异常满 20 秒，高温棚自动养护已保护停机。"
+						msg := rt.nameOfDeviceLocked(eid) + "反馈持续不可用满 20 秒，触发高温棚自动养护停机流程。"
 						if !rt.frontExecFaultLogged[eid] {
 							rt.frontExecFaultLogged[eid] = true
 							frontEvents = append(frontEvents, struct {
@@ -2038,7 +2044,7 @@ func (rt *DualRuntime) stepAutomaticControl() {
 				rt.frontHumRetryAfter[outID] = rt.Mono() + 3.0
 				rt.mu.Unlock()
 				if fails >= 3 {
-					msg := fmt.Sprintf("%s连续 3 次写入失败（%v），高温棚自动养护已保护停机。", rt.nameOfDevice(outID), wErr)
+					msg := fmt.Sprintf("%s连续 3 次写入失败（%v），触发高温棚自动养护停机流程。", rt.nameOfDevice(outID), wErr)
 					rt.recordEvent("output_failure", map[string]any{
 						"shed":    "front",
 						"output":  outID,
@@ -2107,7 +2113,7 @@ func (rt *DualRuntime) stepAutomaticControl() {
 
 			// 前后双限位同时在线触发：0ms 立即急停
 			if okFL && okRL && fl && rl {
-				msg := "前后行程开关同时触发，移动喷淋已立即急停保护。"
+				msg := "前后行程开关同时触发，触发移动喷淋停机流程。"
 				rearFault = &msg
 			} else {
 				checkRearComm := func(id string, ok bool, label string) bool {
@@ -2119,7 +2125,7 @@ func (rt *DualRuntime) stepAutomaticControl() {
 						rt.rearCommFaultSince[id] = now
 					}
 					if now-rt.rearCommFaultSince[id] >= phaseTimeout {
-						msg := fmt.Sprintf("低温棚%s通信持续中断超过 %.0f 秒，移动喷淋已保护停机。", label, phaseTimeout)
+						msg := fmt.Sprintf("低温棚%s通信持续中断超过 %.0f 秒，触发移动喷淋停机流程。", label, phaseTimeout)
 						rearFault = &msg
 						return false
 					}
@@ -2230,13 +2236,13 @@ func (rt *DualRuntime) stepAutomaticControl() {
 						rt.rearDriveRetryAfter = rt.Mono() + 3.0
 						rt.mu.Unlock()
 						if fails >= 3 {
-							msg := fmt.Sprintf("移动喷淋成对控制连续 3 次执行失败（%v），已安全停机。", dErr)
+							msg := fmt.Sprintf("移动喷淋成对控制连续 3 次执行失败（%v），触发停机流程。", dErr)
 							rt.recordEvent("output_failure", map[string]any{"shed": "rear", "output": "rear.frequency1", "message": msg})
 							rt.stopShedTask("rear", "faulted", &msg)
 							return
 						}
 					} else {
-						msg := fmt.Sprintf("移动喷淋停车失败（%v），已触发安全停机。", dErr)
+						msg := fmt.Sprintf("移动喷淋停车失败（%v），触发停机流程。", dErr)
 						rt.recordEvent("output_failure", map[string]any{"shed": "rear", "output": "rear.frequency1", "message": msg})
 						rt.stopShedTask("rear", "faulted", &msg)
 						return
@@ -2537,11 +2543,15 @@ func (rt *DualRuntime) kindOfDevice(id string) string {
 
 func (rt *DualRuntime) nameOfDevice(id string) string {
 	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.nameOfDeviceLocked(id)
+}
+
+// nameOfDeviceLocked 供已持有 rt.mu 的启动检查和故障处理路径使用。
+func (rt *DualRuntime) nameOfDeviceLocked(id string) string {
 	if d, ok := rt.deviceByID[id]; ok && d.Name != "" {
-		rt.mu.Unlock()
 		return d.Name
 	}
-	rt.mu.Unlock()
 	for _, s := range BaseDualCatalog(true) {
 		if s.ID == id {
 			return s.Name
