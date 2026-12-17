@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import { createServer } from "vite";
+const server = await createServer({server:{middlewareMode:true,hmr:false,watch:null}});
+try {
+ const {replaceSelection,deleteSelection,dateValue,parseDateInput,touchInputKind,numberInputKeys,canEditNumber} = await server.ssrLoadModule("@ihmeng/touch-ui/logic/touchInput");
+ assert.equal(touchInputKind("number"), "number");
+ assert.equal(touchInputKind("url"), "text");
+ assert.equal(touchInputKind("select-one"), null);
+ const integer = numberInputKeys({min:"1", step:"1", getAttribute:()=>null});
+ const decimal = numberInputKeys({min:"0", step:"any", getAttribute:()=>null});
+ const signed = numberInputKeys({min:"", step:"0.1", getAttribute:()=>null});
+ assert.ok(canEditNumber("12", integer));
+ assert.ok(!canEditNumber("1.2", integer));
+ assert.ok(canEditNumber("1.2", decimal));
+ assert.ok(!canEditNumber("-1.2", decimal));
+ assert.ok(canEditNumber("-1.2", signed));
+ for (const value of ["1/2", "1.2.3", "1-2", "abc"]) assert.ok(!canEditNumber(value, signed));
+ assert.equal(parseDateInput("2026-10-27 12:05"), "2026-10-27T12:05");
+ assert.equal(parseDateInput(" 2024-2-29T0:00 "), "2024-02-29T00:00");
+ for (const text of ["2026-02-29 12:05", "2026-10-27 24:00", "2026-10-27", "", "2026-10-27 12:05abc"]) assert.equal(parseDateInput(text), "");
+ assert.equal(dateValue([2024,2,29,0,0]),"2024-02-29T00:00");
+ assert.equal(dateValue([2026,10,27,23,59]),"2026-10-27T23:59");
+ for (const parts of [[2026,2,29,0,0],[2026,13,1,0,0],[2026,1,0,0,0],[2026,1,1,24,0],[2026,1,1,0,60],[0,1,1,0,0]]) assert.equal(dateValue(parts), "");
+ assert.deepEqual(replaceSelection("ABCD",1,1,"，"),{value:"A，BCD",caret:2});
+ assert.deepEqual(replaceSelection("12345",1,3,"A，BCD"),{value:"1A，BCD45",caret:6});
+ assert.deepEqual(replaceSelection("原名称",0,3,"新名称：一号"),{value:"新名称：一号",caret:6});
+ assert.deepEqual(replaceSelection("12",2,2,".5"),{value:"12.5",caret:4});
+ assert.deepEqual(deleteSelection("A😀B",3,3),{value:"AB",caret:1});
+ assert.deepEqual(deleteSelection("A，BCD",1,3),{value:"ACD",caret:1});
+ assert.deepEqual(deleteSelection("ABC",0,0),{value:"ABC",caret:0});
+ assert.deepEqual(replaceSelection("ABC",99,99,"!"),{value:"ABC!",caret:4});
+ console.log("输入位置、选区替换、标点、粘贴内容、Unicode退格回归通过");
+} finally { await server.close(); }

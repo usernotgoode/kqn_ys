@@ -1,0 +1,11 @@
+{
+  "name": "ihmeng-linux-client",
+  "private": true,
+  "version": "0.2.0",
+  "description": "艾环梦工业控制屏客户端 Monorepo（Go 单文件二进制 + 内嵌 Vue 3 触屏前端）",
+  "scripts": {
+    "build:web": "pnpm --filter air-energy-cabinet-web build && pnpm --filter curing-screen-web build",
+    "build:air-web": "pnpm --filter air-energy-cabinet-web build",
+    "build:dual-web": "pnpm --filter curing-screen-web build"
+  }
+}

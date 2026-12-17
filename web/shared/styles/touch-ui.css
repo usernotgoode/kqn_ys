@@ -1,0 +1,13 @@
+/* 保留入口兼容：公共触屏 token 与组件样式已统一收归 console.css。 */
+.unified-history-table thead tr:first-child th {
+  background: #eaf1fa;
+  color: #2f4663;
+}
+.unified-history-table thead tr:nth-child(2) th {
+  background: #f4f8fd;
+  color: #465c78;
+}
+.unified-history-table th,
+.unified-history-table td {
+  border-right-color: #e4ecf5;
+}

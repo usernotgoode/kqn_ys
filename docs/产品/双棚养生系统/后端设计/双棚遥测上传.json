@@ -1,0 +1,40 @@
+{
+  "device_id": "CURING-001",
+  "time": "2026-11-17 11:00:00",
+  "authority": "local",
+  "front": {
+    "mode": "auto",
+    "stage": "holding",
+    "cycle": {
+      "id": "931b8f9a-77e4-486e-8583-62e3ca8aba01",
+      "status": "running",
+      "beam_id": "L-028",
+      "trolley_number": 3,
+      "started_at": "2026-11-17 09:00:00",
+      "finished_at": null,
+      "elapsed_seconds": 7200
+    },
+    "th": [[1, 52.4, 94.2], [1, 51.6, 93.8], [0, null, null]],
+    "valve": [1, 19.0],
+    "flow": [1, 2.6],
+    "water": [1, true],
+    "atomizers": [[1, true], [1, false]]
+  },
+  "rear": {
+    "mode": "auto",
+    "stage": "idle",
+    "cycle": {
+      "id": "dddf52cc-0827-4d32-b8c2-d4aac3bd9d02",
+      "status": "stopped",
+      "beam_id": "L-019",
+      "trolley_number": 2,
+      "started_at": "2026-11-17 10:30:00",
+      "finished_at": "2026-11-17 11:00:00",
+      "elapsed_seconds": 1800
+    },
+    "th": [[1, 26.3, 83.8], [2, null, null], [0, null, null]],
+    "water": [1, false],
+    "limits": [[1, false], [1, false], [1, false], [1, true]],
+    "vfds": [[1, 0.0, false], [1, 0.0, null]]
+  }
+}

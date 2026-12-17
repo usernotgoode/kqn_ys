@@ -1,0 +1,244 @@
+/* 双棚 1200×800 实时状态页：一屏展示状态带、绑定栏与包含流量计在内的完整设备控制表。 */
+.realtime-view { gap: 8px; height: auto; min-height: 0; justify-content: flex-start; }
+.realtime-view .realtime-toolbar { display: flex; justify-content: space-between; min-height: 42px; }
+.realtime-view .realtime-toolbar .subtabs { min-height: 42px; padding: 3px; }
+.realtime-view .subtabs button { min-width: 96px; height: 34px; min-height: 34px; }
+.realtime-view .realtime-overview {
+  flex: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(18, 42, 76, 0.05);
+  --live-surface: #f4f8fd;
+}
+
+.realtime-view .live-band {
+  display: grid;
+  grid-template-columns: auto minmax(160px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  padding: 9px 24px;
+  background: var(--live-surface);
+  border-bottom: 1px solid #e6eef8;
+}
+
+.live-measurements { display: flex; gap: 28px; margin: 0; }
+.live-measurements > div { min-width: 104px; }
+.live-measurements dt { color: #52667e; font-size: 13px; font-weight: 500; }
+.live-measurements dt span { margin-left: 3px; font-size: 12px; color: #70849c; }
+.live-measurements dd { margin: 4px 0 0; font-size: 32px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.realtime-view .temperature-value { color: var(--temperature); }
+.realtime-view .humidity-value { color: var(--humidity); }
+.realtime-view .flow-value { color: var(--flow); }
+.realtime-view .metric-empty-box dd { color: #94a5ba; font-weight: 500; }
+
+.run-summary { align-self: center; padding-left: 8px; border-left: 1px solid #dde7f3; padding-inline-start: 20px; }
+.run-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.run-heading strong { font-size: 19px; font-weight: 700; color: var(--navy); }
+.running-badge { padding: 3px 9px; border-radius: 999px; background: var(--success-soft); color: var(--success); font-size: 12px; font-weight: 600; }
+.running-badge.badge-waiting { background: #e8f1ff; color: #175cd3; }
+.running-badge.badge-stopping { background: #fef0c7; color: #b54708; }
+.running-badge.badge-fault { background: #fee4e2; color: #b42318; }
+.running-badge.badge-stopped { background: #eaecf0; color: #475467; }
+.run-timing { display: flex; align-items: baseline; gap: 6px; margin-top: 6px; color: var(--muted); font-size: 13px; }
+.run-timing b { font-variant-numeric: tabular-nums; color: var(--navy); font-size: 15px; }
+.run-timing span { font-variant-numeric: tabular-nums; color: #61758d; font-size: 13px; }
+
+.rear-run-track { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+.rear-track-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 5px 12px;
+  border-radius: 10px;
+  border: 1px solid #dce7f5;
+  background: #fff;
+}
+.rear-track-card.active { border-color: #b7d7c8; background: #f4fbf7; }
+.rear-track-card.waiting { border-color: #bfd6fb; background: #f3f8ff; }
+.rear-track-card.stopping { border-color: #f7d9a4; background: #fffbf2; }
+.rear-track-card.fault { border-color: #f5c2c0; background: #fff6f5; }
+.rear-track-label { color: #5b708b; font-size: 12px; font-weight: 600; line-height: 1.2; }
+.rear-track-value { color: var(--navy); font-size: 16px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rear-track-card.waiting .rear-track-value { color: #175cd3; }
+.rear-track-card.stopping .rear-track-value { color: #b54708; }
+.rear-track-card.fault .rear-track-value { color: #b42318; }
+.rear-track-card small { color: #667b94; font-size: 12px; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.phase-track { display: flex; align-items: center; justify-content: flex-end; gap: 22px; list-style: none; margin: 0; padding: 0 8px; }
+.phase-track li { display: grid; grid-template-columns: 26px auto; align-items: center; gap: 2px 8px; color: #61758d; white-space: nowrap; font-size: 15px; }
+.phase-marker { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; background: #e3ecf6; color: #4d647f; border-radius: 50%; font-size: 13px; font-weight: 600; }
+.phase-track small { grid-column: 2; font-size: 12px; }
+.phase-track .current { color: var(--blue-ink); font-weight: 700; }
+.phase-track .current .phase-marker { color: #fff; background: var(--blue); box-shadow: 0 2px 6px rgba(24, 80, 168, 0.28); }
+.phase-track .completed { color: var(--success); }
+.phase-track .completed .phase-marker { background: var(--success-soft); color: var(--success); }
+
+.assignment-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 20px;
+  padding: 8px 24px 10px;
+  background: #fafcff;
+  border-bottom: 1px solid var(--line);
+}
+.assignment-hint { align-self: flex-end; display: flex; align-items: center; min-height: 44px; margin: 0; color: var(--muted); font-size: 13px; }
+.beam-assignment { width: 240px; }
+.trolley-assignment { width: 144px; }
+.assignment-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.assignment-field > span { color: #52667e; font-size: 13px; font-weight: 600; }
+.assignment-field select { height: 44px; min-height: 44px; padding: 6px 12px; font-size: 16px; }
+
+.realtime-view .operation-panel { display: block; flex: none; }
+.realtime-view .unit-input { display: flex; align-items: center; min-width: 0; height: 46px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; overflow: hidden; }
+.realtime-view .unit-input:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.realtime-view .unit-input input { flex: 1; width: 0; min-width: 0; min-height: 0; height: 100%; padding: 0 12px; border: 0; border-radius: 0; outline: 0; background: transparent; color: var(--navy); box-shadow: none; font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.realtime-view .unit-input > span { flex: none; padding: 0 12px 0 4px; color: var(--muted); font-size: 13px; }
+.realtime-view .unit-input:has(input:disabled) { background: #f1f5f9; border-color: var(--line); }
+
+.realtime-view .operation-status { margin: 0; padding: 6px 24px; background: var(--surface-subtle); border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+
+.device-panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 38px; margin-inline: 24px; padding-top: 2px; }
+.device-panel-heading h2 { margin: 0; font-size: 17px; font-weight: 700; color: var(--navy); }
+.device-page-nav { display: flex; align-items: center; gap: 10px; }
+.device-page-nav button { min-height: 38px; height: 38px; padding-inline: 12px; font-size: 14px; }
+.device-page-nav span { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+
+.cycle-actions { display: flex; flex: none; align-items: center; gap: 12px; margin-inline-start: auto; }
+.realtime-view .recipe-settings-trigger { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 48px; min-height: 48px; padding: 0 16px; font-size: 16px; font-weight: 650; white-space: nowrap; }
+.realtime-view .recipe-settings-trigger > .app-icon { width: 18px; height: 18px; flex-shrink: 0; }
+.realtime-view .cycle-button { flex: 0 0 144px; width: 144px; height: 48px; min-height: 48px; padding: 0 12px; font-size: 17px; font-weight: 700; }
+.realtime-view .cycle-start:not(:disabled) { color: #fff; background: var(--blue); border-color: var(--blue); box-shadow: 0 2px 6px rgba(24, 80, 168, 0.22); }
+.realtime-view .cycle-start:not(:disabled):hover { background: var(--blue-hover); border-color: var(--blue-hover); }
+
+.realtime-device-controls { --device-row-height: 48px; padding: 2px 24px 6px; }
+.realtime-device-columns, .realtime-device-row {
+  display: grid;
+  grid-template-columns: minmax(112px, 0.9fr) minmax(86px, 0.72fr) minmax(92px, 0.8fr) minmax(104px, 0.76fr) minmax(380px, 2.35fr);
+  gap: 12px;
+  align-items: center;
+  padding-inline: 12px;
+}
+.realtime-device-columns { min-height: 32px; border-radius: 8px; background: #eff4fb; color: #465c78; font-size: 13px; font-weight: 600; }
+.realtime-device-row { min-height: var(--device-row-height); padding-block: 2px; }
+.realtime-device-row + .realtime-device-row { border-top: 1px solid #ebf0f7; }
+.realtime-device-row > strong { font-size: 16px; font-weight: 650; color: var(--navy); }
+.realtime-device-row .device-feedback { font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; color: #2b415c; }
+.realtime-device-row > select { width: 104px; min-width: 104px; height: 42px; min-height: 42px; padding: 6px 10px; font-size: 15px; }
+.device-manual-control { display: flex; align-items: center; gap: 12px; }
+.atomizer-timing-summary { color: var(--muted); font-size: 13px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.realtime-view .device-manual-control .unit-input { flex: none; width: 140px; height: 44px; }
+.device-manual-control .switch { flex: 0 0 60px; width: 60px; min-width: 60px; }
+.cycle-confirm-modal { width: 504px; max-width: calc(100vw - 24px); }
+.cycle-confirm-modal .dialog-actions button { flex: none; width: 112px; }
+
+.realtime-view .recipe-unit { display: grid; grid-template-columns: minmax(0, 1fr) 48px; align-items: center; height: 48px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; }
+.realtime-view .recipe-unit:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.realtime-view .recipe-unit input { width: 100%; min-width: 0; min-height: 0; padding: 0 4px; height: 100%; border: 0; outline: 0; background: transparent; appearance: textfield; text-align: center; font-size: 20px; font-variant-numeric: tabular-nums; }
+.realtime-view .recipe-unit input::-webkit-inner-spin-button, .realtime-view .recipe-unit input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.realtime-view .recipe-unit span { color: var(--muted); text-align: center; white-space: nowrap; }
+
+/* 低温棚全量设备一屏无分页展示，单台变频器支持正向/反向选择与三档频率+停止。 */
+.rear-device-controls { --device-row-height: 45px; }
+.rear-vfd-gears { gap: 6px; flex-wrap: nowrap; }
+.rear-vfd-dir-group { display: inline-flex; align-items: center; gap: 4px; }
+.rear-vfd-divider { width: 1px; height: 22px; background: var(--line-strong); margin-inline: 2px; flex: none; }
+.rear-vfd-gears button {
+  flex: none;
+  height: 40px;
+  min-height: 40px;
+  padding-inline: 10px;
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.rear-vfd-dir-group button { padding-inline: 10px; }
+.rear-vfd-gears .rear-vfd-stop { color: #b42318; border-color: #f3c6c2; background: #fff8f7; }
+.rear-readonly-cell, .rear-drive-actions > span { color: #8c9eb4; }
+.rear-auto-hint { color: #2b415c; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rear-cycle-inline-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  background: #eaecf0;
+  color: #344054;
+}
+.rear-cycle-inline-status.is-running { background: var(--success-soft); color: var(--success); }
+.rear-cycle-inline-status.is-waiting { background: #e8f1ff; color: #175cd3; }
+.rear-cycle-inline-status.is-stopping { background: #fef0c7; color: #b54708; }
+.rear-cycle-inline-status.is-fault { background: #fee4e2; color: #b42318; }
+.rear-drive-actions { gap: 8px; }
+.rear-drive-actions button { flex: none; padding-inline: 12px; min-height: 42px; white-space: nowrap; }
+
+@media (min-width: 821px) and (max-height: 775px) {
+  .realtime-view { gap: 6px; }
+  .realtime-view .realtime-toolbar { min-height: 38px; }
+  .realtime-view .realtime-toolbar .subtabs { min-height: 38px; padding: 2px; }
+  .realtime-view .subtabs button { height: 32px; min-height: 32px; }
+  .realtime-view .live-band { padding: 6px 22px; }
+  .live-measurements dd { margin-top: 2px; font-size: 28px; }
+  .run-timing { margin-top: 3px; }
+  .rear-track-card { padding: 3px 10px; gap: 1px; }
+  .rear-track-value { font-size: 15px; }
+  .assignment-panel { padding: 6px 22px 7px; gap: 8px 18px; }
+  .assignment-field { gap: 3px; }
+  .assignment-field select, .assignment-hint { height: 40px; min-height: 40px; }
+  .realtime-view .cycle-button, .realtime-view .recipe-settings-trigger { height: 44px; min-height: 44px; }
+  .device-panel-heading { min-height: 32px; margin-inline: 22px; padding-top: 0; }
+  .device-page-nav button { min-height: 34px; height: 34px; }
+  .realtime-device-controls { --device-row-height: 43px; padding: 0 22px 4px; }
+  .rear-device-controls { --device-row-height: 39px; }
+  .realtime-device-columns { min-height: 28px; }
+  .realtime-device-row { padding-block: 1px; }
+  .realtime-device-row > select, .realtime-view .device-manual-control .unit-input { height: 38px; min-height: 38px; }
+  .device-manual-control button.switch { height: 40px; min-height: 40px; }
+  .device-manual-control button.switch::before { inset: 4px 0; }
+  .device-manual-control button.switch > i { top: 8px; }
+  .rear-drive-actions button { min-height: 38px; height: 38px; }
+  .rear-vfd-gears button { min-height: 36px; height: 36px; padding-inline: 9px; font-size: 13px; }
+  .realtime-view .operation-status { padding: 4px 22px; }
+}
+@media (max-width: 960px) {
+  .realtime-view .live-band { grid-template-columns: 1fr auto; gap: 16px; }
+  .phase-track, .rear-run-track { grid-column: 1 / -1; justify-content: flex-start; padding-left: 0; }
+}
+@media (max-width: 820px) {
+  .realtime-device-columns { display: none; }
+  .realtime-device-row { grid-template-columns: minmax(110px, 1fr) 104px minmax(144px, 1fr); gap: 8px; padding: 12px 0; }
+  .realtime-device-row > strong { grid-column: 1; }
+  .realtime-device-row .realtime-connection { grid-column: 1; grid-row: 2; justify-self: start; }
+  .realtime-device-row .device-feedback { grid-column: 1; grid-row: 3; font-size: 14px; }
+  .realtime-device-row > select { grid-column: 2; grid-row: 1 / 4; }
+  .device-manual-control { grid-column: 3; grid-row: 1 / 4; flex-direction: column; align-items: flex-start; }
+  .rear-device-controls .rear-drive-pair,
+  .rear-device-controls .rear-limit-row {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+    padding-block: 6px;
+  }
+  .rear-device-controls .rear-limit-row > * { grid-area: auto; }
+  .rear-readonly-cell { display: none; }
+  .rear-device-controls .limit-role { display: block; margin: 0; }
+  .rear-drive-pair > select { grid-area: auto; }
+  .rear-drive-actions { grid-area: auto / 2 / auto / -1; flex-flow: row wrap; align-items: center; }
+}
+@media (max-width: 600px) {
+  .live-measurements { gap: 16px; flex-wrap: wrap; }
+  .live-measurements dd { font-size: 26px; }
+  .assignment-panel { padding: 14px 16px; gap: 12px; }
+  .cycle-actions { max-width: 100%; gap: 8px; flex-wrap: wrap; }
+  .realtime-device-controls { padding-inline: 16px; }
+  .device-panel-heading { margin-inline: 16px; }
+}

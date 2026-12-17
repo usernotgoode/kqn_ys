@@ -1,0 +1,32 @@
+# 工具链与构建缓存
+.toolchain/
+node_modules/
+**/node_modules/
+**/dist/
+cmd/air-energy/dist/
+cmd/dual-shed/dist/
+bin/
+out/
+dist/
+
+# 运行期与现场配置/数据（严禁提交凭证与数据库）
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.db-wal
+*.db-shm
+data/
+**/data/
+.env
+.env.*
+*.pem
+*.key
+
+# 临时目录与 Python 缓存
+__pycache__/
+*.pyc
+temp/
+tmp/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,13 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue';
+import PageControl from '@ihmeng/touch-ui/components/PageControl.vue';
+import { api, messageOf } from '../console/backend';
+import { localDate, dateTime } from '../console/state';
+interface Alarm {id:number;recorded_at:string;device:string;message:string;acknowledged_at:string|null;recovered_at:string|null}
+const from=ref(localDate(Date.now()-86400000)),to=ref(localDate(Date.now())),status=ref('all');
+const rows=ref<Alarm[]>([]),page=ref(1),pages=ref(1),total=ref(0),loading=ref(false),error=ref('');
+async function load(next=1){if(loading.value)return;error.value='';const a=Date.parse(from.value),b=Date.parse(to.value);if(!Number.isFinite(a)||!Number.isFinite(b)||b<=a||b-a>31*86400000){error.value='请选择有效时间范围，最长31天。';return;}loading.value=true;try{const result=await api(`events?${new URLSearchParams({from:new Date(a).toISOString(),to:new Date(b).toISOString(),status:status.value,page:String(next)})}`);rows.value=result.items;page.value=result.page;pages.value=result.pages;total.value=result.total;}catch(e){error.value=messageOf(e);}finally{loading.value=false;}}
+async function acknowledge(row:Alarm){try{await api(`events/${row.id}/ack`,'POST',{});await load(page.value);}catch(e){error.value=messageOf(e);}}
+onMounted(()=>load());
+</script>
+<template><div class="screen-page air-history"><form class="air-history-toolbar" @submit.prevent="load()"><label class="field">状态<select v-model="status"><option value="all">全部记录</option><option value="unacknowledged">未确认</option></select></label><label class="field">开始时间<input type="datetime-local" v-model="from" aria-label="开始时间" data-touch-placement="bottom" /></label><label class="field">结束时间<input type="datetime-local" v-model="to" aria-label="结束时间" data-touch-placement="bottom" /></label><button class="primary" :disabled="loading">查询</button></form><p v-if="error" class="error-text" role="alert">{{error}}</p><section class="data-surface"><table class="device-table"><thead><tr><th>发生时间</th><th>设备</th><th>报警内容</th><th>恢复时间</th><th>确认状态</th></tr></thead><tbody><tr v-for="row in rows" :key="row.id"><td>{{dateTime(row.recorded_at)}}</td><td>{{row.device}}</td><td>{{row.message}}</td><td>{{dateTime(row.recovered_at)}}</td><td><span v-if="row.acknowledged_at">已确认</span><button v-else class="secondary" @click="acknowledge(row)">确认</button></td></tr></tbody></table><div v-if="!rows.length" class="empty-state">{{loading?'正在读取数据…':'暂无报警记录'}}</div></section><PageControl :model-value="page" :pages="pages" :total="total" :page-size="7" @update:model-value="load" /></div></template>

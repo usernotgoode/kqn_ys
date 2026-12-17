@@ -1,0 +1,6 @@
+packages:
+  - "web/shared"
+  - "web/air-energy"
+  - "web/dual-shed"
+onlyBuiltDependencies:
+  - esbuild

@@ -1,0 +1,23 @@
+{
+  "name": "@ihmeng/touch-ui",
+  "version": "0.2.15",
+  "private": true,
+  "type": "module",
+  "files": [
+    "components",
+    "logic",
+    "assets",
+    "styles",
+    "scripts"
+  ],
+  "exports": {
+    "./components/*": "./components/*",
+    "./logic/*": "./logic/*.ts",
+    "./assets/*": "./assets/*",
+    "./styles/*": "./styles/*",
+    "./scripts/*": "./scripts/*"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.0"
+  }
+}

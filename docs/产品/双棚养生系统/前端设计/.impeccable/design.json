@@ -1,0 +1,272 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-26T07:23:00+00:00",
+  "title": "Design System: 双棚养生系统触摸界面",
+  "extensions": {
+    "lockScreen": {
+      "scope": "LockScreen.vue局部规范，2026-10-27；不覆盖全局token。",
+      "background": "#eaf0f7 url(../assets/lock-background.jpg) center / cover no-repeat",
+      "overlay": "linear-gradient(180deg, rgba(246,249,253,.98) 0%, rgba(246,249,253,.92) 19%, rgba(235,242,250,.22) 45%, rgba(235,242,250,.3) 61%, rgba(246,249,253,.97) 88%)",
+      "expandedShadow": "0 14px 42px rgba(17,42,77,.18)",
+      "fieldShadow": "0 6px 24px rgba(17,42,77,.1)",
+      "focus": "outline: 3px solid var(--blue); outline-offset: 3px",
+      "collapsedPanelBackground": "transparent",
+      "expandedPanelBackground": "transparent",
+      "panelBorder": "0",
+      "panelShadow": "none",
+      "clock": { "position": "解锁面板内密码入口上方，日期下一行", "desktopFontSize": "58px", "expandedFontSize": "44px" },
+      "desktop": { "logoWidth": "80px", "logoHeight": "48px", "titleFontSize": "40px", "titleLineHeight": "48px", "qrSize": "112px", "panelMaxWidth": "416px" },
+      "breakpoints": [
+        { "maxWidth": "760px", "logoWidth": "54px", "logoHeight": "32px", "titleFontSize": "26px", "titleLineHeight": "32px", "qrSize": "88px" },
+        { "maxWidth": "400px", "logoWidth": "40px", "logoHeight": "24px", "titleFontSize": "20px", "titleLineHeight": "24px", "qrSize": "72px" }
+      ]
+    },
+    "colorMeta": {
+      "blue": {
+        "role": "primary",
+        "displayName": "品牌蓝主操作"
+      },
+      "blue-ink": {
+        "role": "primary",
+        "displayName": "品牌深蓝文字"
+      },
+      "header": {
+        "role": "neutral",
+        "displayName": "白色顶栏"
+      },
+      "navy": {
+        "role": "neutral",
+        "displayName": "正文深蓝灰"
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "次要文字"
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "浅蓝灰分隔线"
+      },
+      "selection": {
+        "role": "primary",
+        "displayName": "浅蓝选中背景"
+      },
+      "background": {
+        "role": "neutral",
+        "displayName": "浅蓝灰工作区"
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "白色工作面",
+        "tonalRamp": [
+          "oklch(15.00% 0.00000 0.00)",
+          "oklch(26.43% 0.00000 0.00)",
+          "oklch(37.86% 0.00000 0.00)",
+          "oklch(49.29% 0.00000 0.00)",
+          "oklch(60.71% 0.00000 0.00)",
+          "oklch(72.14% 0.00000 0.00)",
+          "oklch(83.57% 0.00000 0.00)",
+          "oklch(95.00% 0.00000 0.00)"
+        ]
+      },
+      "success": {
+        "role": "semantic",
+        "displayName": "正常绿",
+        "tonalRamp": [
+          "oklch(15.00% 0.12207 155.02)",
+          "oklch(26.43% 0.12207 155.02)",
+          "oklch(37.86% 0.12207 155.02)",
+          "oklch(49.29% 0.12207 155.02)",
+          "oklch(60.71% 0.12207 155.02)",
+          "oklch(72.14% 0.12207 155.02)",
+          "oklch(83.57% 0.12207 155.02)",
+          "oklch(95.00% 0.12207 155.02)"
+        ]
+      },
+      "danger": {
+        "role": "semantic",
+        "displayName": "故障红",
+        "tonalRamp": [
+          "oklch(15.00% 0.18470 20.41)",
+          "oklch(26.43% 0.18470 20.41)",
+          "oklch(37.86% 0.18470 20.41)",
+          "oklch(49.29% 0.18470 20.41)",
+          "oklch(60.71% 0.18470 20.41)",
+          "oklch(72.14% 0.18470 20.41)",
+          "oklch(83.57% 0.18470 20.41)",
+          "oklch(95.00% 0.18470 20.41)"
+        ]
+      },
+      "temperature": {
+        "role": "semantic",
+        "displayName": "温度橙",
+        "tonalRamp": [
+          "oklch(15.00% 0.15517 44.83)",
+          "oklch(26.43% 0.15517 44.83)",
+          "oklch(37.86% 0.15517 44.83)",
+          "oklch(49.29% 0.15517 44.83)",
+          "oklch(60.71% 0.15517 44.83)",
+          "oklch(72.14% 0.15517 44.83)",
+          "oklch(83.57% 0.15517 44.83)",
+          "oklch(95.00% 0.15517 44.83)"
+        ]
+      },
+      "humidity": {
+        "role": "semantic",
+        "displayName": "湿度蓝",
+        "tonalRamp": [
+          "oklch(15.00% 0.14082 248.53)",
+          "oklch(26.43% 0.14082 248.53)",
+          "oklch(37.86% 0.14082 248.53)",
+          "oklch(49.29% 0.14082 248.53)",
+          "oklch(60.71% 0.14082 248.53)",
+          "oklch(72.14% 0.14082 248.53)",
+          "oklch(83.57% 0.14082 248.53)",
+          "oklch(95.00% 0.14082 248.53)"
+        ]
+      },
+      "brand-green": {
+        "role": "primary",
+        "displayName": "品牌绿色点缀"
+      }
+    },
+    "typographyMeta": {
+      "body": {
+        "displayName": "正文",
+        "purpose": "系统中文字体与常规操作文字。"
+      },
+      "title": {
+        "displayName": "标题",
+        "purpose": "弹窗和品牌标题。"
+      },
+      "label": {
+        "displayName": "字段标签",
+        "purpose": "字段说明。"
+      },
+      "key": {
+        "displayName": "触摸字符",
+        "purpose": "字母和符号键。"
+      }
+    },
+    "shadows": [
+      {
+        "name": "modal",
+        "value": "0 18px 64px #153f502e",
+        "purpose": "配置与业务弹窗。"
+      },
+      {
+        "name": "touch-editor",
+        "value": "0 20px 64px #123e5638",
+        "purpose": "触摸输入窗口。"
+      },
+      {
+        "name": "segmented-selected",
+        "value": "0 1px 3px #183b4814",
+        "purpose": "分段控件选中项。"
+      },
+      {
+        "name": "toast",
+        "value": "0 8px 28px #123e5626",
+        "purpose": "操作提示。"
+      }
+    ],
+    "motion": [
+      {
+        "name": "button-transition",
+        "value": "background-color 120ms ease-out, color 120ms ease-out",
+        "purpose": "按钮状态过渡；prefers-reduced-motion: reduce时关闭。"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "navigation-two-rows",
+        "value": "900px"
+      },
+      {
+        "name": "compact-touch-editor",
+        "value": "650px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "主操作按钮",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "确认或保存等主操作。",
+      "html": "<button class=\"ds-primary\">确认</button>",
+      "css": ".ds-primary{min-height:48px;padding:0 16px;border:1px solid transparent;border-radius:8px;font-weight:600;cursor:pointer;transition:background-color 120ms ease-out,color 120ms ease-out;font-family:\"Noto Sans CJK SC\",\"Microsoft YaHei\",\"PingFang SC\",sans-serif;font-size:16px;background:var(--blue,#006f7a);color:#fff;}.ds-primary:hover:not(:disabled){background:#005b65;}.ds-primary:focus-visible{outline:3px solid var(--blue,#006f7a);outline-offset:2px;}.ds-primary:active:not(:disabled){filter:brightness(.9);}.ds-primary:disabled{cursor:default;color:#6a7780;background:#eaf0f5;}@media(prefers-reduced-motion:reduce){.ds-primary{transition:none;}}"
+    },
+    {
+      "name": "次要按钮",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "取消等次要操作。",
+      "html": "<button class=\"ds-secondary\">取消</button>",
+      "css": ".ds-secondary{min-height:48px;padding:0 16px;border:1px solid transparent;border-radius:8px;font-weight:600;cursor:pointer;transition:background-color 120ms ease-out,color 120ms ease-out;font-family:\"Noto Sans CJK SC\",\"Microsoft YaHei\",\"PingFang SC\",sans-serif;font-size:16px;background:#fff;color:var(--blue-ink,#005b65);border-color:#c2d2d9;}.ds-secondary:hover:not(:disabled){background:#eaf3f5;}.ds-secondary:focus-visible{outline:3px solid var(--blue,#006f7a);outline-offset:2px;}.ds-secondary:active:not(:disabled){filter:brightness(.9);}.ds-secondary:disabled{cursor:default;color:#6a7780;background:#eaf0f5;}@media(prefers-reduced-motion:reduce){.ds-secondary{transition:none;}}"
+    },
+    {
+      "name": "文本字段",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "字段外观；产品点击后由公共触摸输入窗口编辑。",
+      "html": "<input class=\"ds-input\" aria-label=\"设备名称\" value=\"双棚养生系统\">",
+      "css": ".ds-input{min-height:48px;max-width:100%;border:1px solid #b8cbd3;border-radius:8px;padding:8px 10px;background:#fff;color:var(--navy,#213540);font-family:\"Noto Sans CJK SC\",\"Microsoft YaHei\",\"PingFang SC\",sans-serif;font-size:16px;}.ds-input:hover:not(:disabled){border-color:var(--blue,#006f7a);}.ds-input:focus-visible{outline:3px solid var(--blue,#006f7a);outline-offset:2px;}"
+    },
+    {
+      "name": "选中导航",
+      "kind": "nav",
+      "refersTo": "navigation-active",
+      "description": "当前菜单以浅青背景和深青文字呈现。",
+      "html": "<nav aria-label=\"主菜单\"><button class=\"ds-nav\" aria-current=\"page\">设备管理</button></nav>",
+      "css": ".ds-nav{min-height:48px;padding:0 16px;border:1px solid transparent;border-radius:8px;font-weight:600;cursor:pointer;transition:background-color 120ms ease-out,color 120ms ease-out;font-family:\"Noto Sans CJK SC\",\"Microsoft YaHei\",\"PingFang SC\",sans-serif;font-size:16px;background:var(--selection,#dff0f1);color:var(--blue-ink,#005b65);border:0;}.ds-nav:focus-visible{outline:3px solid var(--blue,#006f7a);outline-offset:2px;}.ds-nav:active{filter:brightness(.9);}@media(prefers-reduced-motion:reduce){.ds-nav{transition:none;}}"
+    },
+    {
+      "name": "数据工作面",
+      "kind": "card",
+      "refersTo": "data-surface",
+      "description": "白色、细边线、圆角的数据容器。",
+      "html": "<div class=\"ds-surface\"><table class=\"ds-table\"><thead><tr><th>设备</th><th>状态</th></tr></thead><tbody><tr><td>温湿度传感器</td><td>—</td></tr></tbody></table></div>",
+      "css": ".ds-surface{overflow:auto;border:1px solid var(--line,#dce5e9);border-radius:12px;background:#fff;color:var(--navy,#213540);font-family:\"Noto Sans CJK SC\",\"Microsoft YaHei\",\"PingFang SC\",sans-serif;font-size:16px;}.ds-table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;}.ds-table th{padding:4px 10px;height:34px;text-align:left;background:#eef4f6;color:#47616e;font-weight:600;}.ds-table td{padding:4px 10px;height:52px;border-top:1px solid var(--line,#dce5e9);}.ds-table tbody tr:hover{background:#edf5f6;}"
+    },
+    {
+      "name": "连接状态",
+      "kind": "chip",
+      "refersTo": "status-online",
+      "description": "圆点和文字共同表达连接状态。",
+      "html": "<span class=\"ds-status\">在线</span>",
+      "css": ".ds-status{display:inline-flex;align-items:center;gap:6px;color:var(--success,#087844);font-size:14px;white-space:nowrap;}.ds-status:before{content:\"\";width:7px;height:7px;border-radius:50%;background:currentColor;}"
+    },
+    {
+      "name": "触摸字符键",
+      "kind": "button",
+      "refersTo": "keyboard-key",
+      "description": "字母和符号键，数字键另采用64px高度。",
+      "html": "<button class=\"ds-key\">A</button>",
+      "css": ".ds-key{min-height:48px;padding:0 16px;border:1px solid transparent;border-radius:8px;font-weight:600;cursor:pointer;transition:background-color 120ms ease-out,color 120ms ease-out;font-family:\"Noto Sans CJK SC\",\"Microsoft YaHei\",\"PingFang SC\",sans-serif;font-size:16px;height:54px;width:80px;max-width:96px;padding:0;font-size:22px;background:#fff;color:var(--navy,#213540);border:1px solid var(--line,#dce5e9);}.ds-key:focus-visible{outline:3px solid var(--blue,#006f7a);outline-offset:2px;}.ds-key:active{filter:brightness(.9);}@media(prefers-reduced-motion:reduce){.ds-key{transition:none;}}"
+    }
+  ],
+  "narrative": {
+    "overview": "保留现有品牌、八菜单和控制流程，以明亮中性工作区、清晰青色主操作和可触达控件统一操作体验。本轮属于现有操作界面提升，不建立新的品牌隐喻或替换视觉体系。",
+    "keyCharacteristics": [
+      "1200×800触摸优先，常用输入不依赖实体键盘。",
+      "白色内容面与深色顶栏分层，主操作使用青色。",
+      "状态保留文字，读数缺失显示“—”。"
+    ],
+    "rules": [
+      "实时页采用状态带、下方梁片/1–8号台车选择和分组表单，保持自然高度；高温自动明确当前阶段并显示运行任务快照，顶部保留急停。局部工作面圆角14px、字段8px，不改变其他页面全局token。",
+      "开关按钮60×48px、轨道外尺寸60×32px、圆钮24×24px；触摸区域扩大不能拉伸视觉轨道。"
+    ],
+    "dos": [
+      "Do 保留公司标志、八菜单与已确认操作流程。",
+      "Do 在1200×800检查页面、弹窗、空态、禁用态和动态文案。",
+      "Do 为输入保留草稿确认、取消、校验和动态禁用检查。",
+      "Do 将本地软件验证与Linux实体触摸验收分别记录。"
+    ],
+    "donts": [
+      "Don't 在正式界面放入开发状态、调试信息、口语和冗余说明。",
+      "Don't 将未知值或命令已接收显示成真实设备成功反馈。",
+      "Don't 把双棚页面与工艺规范自动应用到空气能产品。",
+      "Don't 将旧实现缺陷或sidecar展示色阶扩展成新的设计约束。"
+    ]
+  }
+}

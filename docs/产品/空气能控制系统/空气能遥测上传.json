@@ -1,0 +1,61 @@
+{
+  "device_id": "air-ca1c95016a85",
+  "time": "2026-12-10 11:30:00",
+  "tanks": [
+    {
+      "tank_id": 1,
+      "thresholds": {
+        "low": 0.2,
+        "mid": 1.0,
+        "high": 1.5,
+        "delay_minutes": 5
+      },
+      "modes": {
+        "valve": "auto",
+        "device": "auto"
+      },
+      "temperature": [1, 49.27],
+      "level": [1, 1.7],
+      "valve": [1, false],
+      "device": [1, false]
+    },
+    {
+      "tank_id": 2,
+      "thresholds": {
+        "low": 0.2,
+        "mid": 1.0,
+        "high": 1.5,
+        "delay_minutes": 5
+      },
+      "modes": {
+        "valve": "auto",
+        "device": "auto"
+      },
+      "temperature": [2, null],
+      "level": [1, 0.8],
+      "valve": [1, false],
+      "device": [2, null]
+    },
+    {
+      "tank_id": 3,
+      "thresholds": {
+        "low": 0.2,
+        "mid": 1.0,
+        "high": 1.5,
+        "delay_minutes": 5
+      },
+      "modes": {
+        "valve": "auto",
+        "device": "auto"
+      },
+      "temperature": [2, null],
+      "level": [1, 0.7],
+      "valve": [1, false],
+      "device": [2, null]
+    }
+  ],
+  "standby_pumps": {
+    "heat_source": [2, null],
+    "hot_water": [2, null]
+  }
+}

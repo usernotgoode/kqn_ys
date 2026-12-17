@@ -1,0 +1,294 @@
+.top-nav { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.air-realtime { display: flex; flex-direction: column; height: auto; min-height: 0; }
+
+/* 一体化总控面板：上方三水箱通透监测带 + 下方单表头设备控制表 */
+.air-console-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(18, 42, 76, 0.05);
+  overflow: hidden;
+}
+
+.air-live-band {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: #f4f8fd;
+  border-bottom: 1px solid #e3ecf7;
+}
+
+.air-tank-cell {
+  padding: 16px 24px 18px;
+  min-width: 0;
+  position: relative;
+}
+.air-tank-cell + .air-tank-cell {
+  border-left: 1px solid #dce6f3;
+}
+.air-tank-cell.air-tank-low {
+  background: #fff4f5;
+  box-shadow: inset 0 3px 0 var(--danger);
+  animation: air-low-water 2.2s ease-in-out infinite;
+}
+@keyframes air-low-water {
+  0%, 100% { background-color: #f8fafd; }
+  50% { background-color: #ffeef0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .air-tank-cell.air-tank-low { animation: none; background-color: #fff2f4; }
+}
+
+.air-tank-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.air-tank-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.air-realtime h2 {
+  font-size: 19px;
+  line-height: 26px;
+  margin: 0;
+  font-weight: 700;
+  color: var(--navy);
+  white-space: nowrap;
+}
+.air-level-state {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #e6effc;
+  color: var(--blue-ink);
+  white-space: nowrap;
+}
+.air-level-state[data-level-state="低水位"] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.air-level-state[data-level-state="高水位"] {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.air-tank-settings {
+  flex: none;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 5px;
+  background: #ffffff;
+  border-color: #d5e0ee;
+  color: #2f4663;
+}
+.air-tank-settings .app-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.air-tank-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 14px;
+}
+.air-metric-item {
+  min-width: 0;
+}
+.air-metric-label {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  color: #566b84;
+  font-size: 13px;
+  font-weight: 500;
+}
+.air-metric-label small {
+  font-size: 12px;
+  color: #72869e;
+}
+.air-metric-item p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  color: var(--humidity);
+}
+.air-metric-item p.air-temperature {
+  color: var(--temperature);
+}
+.air-metric-item b {
+  font-size: 34px;
+  line-height: 1.12;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.air-reading-dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 0 3px rgba(13, 122, 73, 0.13);
+}
+.air-reading-dot.offline {
+  background: #c96a1b;
+  box-shadow: 0 0 0 3px rgba(201, 106, 27, 0.13);
+}
+
+/* 统一设备控制表：单表头、零卡片堆砌 */
+.air-control-section {
+  padding: 12px 24px 14px;
+}
+.air-control-columns,
+.air-control-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.15fr) minmax(110px, 0.85fr) minmax(92px, 0.72fr) minmax(200px, 1.35fr) minmax(140px, 1fr);
+  column-gap: 16px;
+  align-items: center;
+  padding-inline: 14px;
+}
+.air-control-columns {
+  min-height: 36px;
+  border-radius: 8px;
+  background: #eff4fb;
+  color: #465c78;
+  font-size: 13px;
+  font-weight: 600;
+}
+.air-control-row {
+  min-height: 56px;
+  padding-block: 4px;
+}
+.air-control-row + .air-control-row {
+  border-top: 1px solid #ecf1f7;
+}
+.air-control-row.air-row-locked {
+  background: #fff9fa;
+}
+.air-control-name {
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--navy);
+}
+.air-realtime .connection {
+  font-size: 13px;
+  padding: 3px 10px;
+}
+.air-feedback-text {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #8c9eb4;
+}
+.air-feedback-text[data-on="true"] {
+  color: var(--success);
+}
+.air-feedback-text[data-on="false"] {
+  color: #2b415c;
+}
+.air-mode-select {
+  width: 108px;
+  min-width: 108px;
+  height: 42px;
+  min-height: 42px;
+  padding: 6px 10px;
+  font-size: 15px;
+}
+.air-mode-note {
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 500;
+  color: #566b84;
+}
+.air-mode-note[data-state="ok"] {
+  color: var(--success);
+  font-weight: 600;
+}
+.air-mode-note[data-state="low"] {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 600;
+}
+.air-mode-note[data-state="sync"] {
+  color: #3b5575;
+}
+.air-action-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.air-action-cell .switch {
+  flex: 0 0 60px;
+  width: 60px;
+  min-width: 60px;
+  height: 42px;
+  min-height: 42px;
+}
+.air-readonly-dash {
+  color: #94a5ba;
+  font-size: 15px;
+  padding-left: 20px;
+}
+.air-inline-error {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.air-refill-settings { width: 480px; max-width: calc(100vw - 24px); }
+.air-refill-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; margin-top: 14px; }
+.air-refill-settings .field { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.air-refill-span { grid-column: 1 / -1; }
+.air-refill-settings .dialog-actions { justify-content: flex-end; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.air-refill-settings .form-error { margin: 12px 0 0; }
+.air-settings-error { padding: 20px; display: flex; gap: 16px; align-items: center; }
+
+/* 报警页筛选栏与表格对齐 */
+.air-history .data-surface { min-height: 0; overflow: auto; flex: 1; display: flex; flex-direction: column; }
+.air-history .data-surface > .empty-state { flex: 1; }
+.air-history table { table-layout: fixed; min-width: 100%; }
+.air-history th, .air-history td { padding: 10px 12px; font-size: 14px; text-align: left; }
+.air-history th:first-child, .air-history td:first-child { width: 176px; }
+.air-history .air-history-toolbar {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+.air-history-toolbar .field { display: flex; flex-direction: column; align-items: stretch; gap: 5px; margin: 0; font-size: 13px; font-weight: 600; color: #4f637d; }
+.air-history-toolbar input, .air-history-toolbar select { width: 100%; min-width: 0; font-size: 14px; height: 46px; min-height: 46px; }
+.air-history-toolbar select { padding: 8px 10px; }
+.air-history-toolbar button { height: 46px; min-height: 46px; min-width: 96px; }
+
+@media (max-width: 920px) {
+  .air-live-band { grid-template-columns: 1fr; }
+  .air-tank-cell + .air-tank-cell { border-left: 0; border-top: 1px solid #dce6f3; }
+  .air-control-section { overflow-x: auto; }
+  .air-control-columns, .air-control-row { min-width: 680px; }
+  .air-history .air-history-toolbar { grid-template-columns: 1fr 1fr; }
+  .top-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 650px) {
+  .top-nav button { font-size: 14px; padding-inline: 4px; gap: 4px; }
+  .top-nav .app-icon { width: 18px; height: 18px; }
+  .air-history table { min-width: 780px; }
+  .air-history .air-history-toolbar { grid-template-columns: 1fr; }
+}
