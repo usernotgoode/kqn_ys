@@ -7,9 +7,17 @@ export type ShedId = "front" | "rear";
 export interface Reading { at: number; frontT: number | null; frontH: number | null; rearT: number | null; rearH: number | null }
 export const shedNames = { front: "高温养护棚", rear: "低温养护棚" };
 export const clockNow = ref(new Date());
+export type RearDirection = "backward" | "forward";
+export type RearTrackZone = "front_overtravel" | "between" | "rear_overtravel" | "unknown";
+export interface RearTrackMemory {
+  last_direction?: RearDirection | "";
+  next_direction?: RearDirection | "";
+  zone?: RearTrackZone | "";
+  updated_at?: string;
+}
 export interface RearMotionDetail {
   phase: "travel" | "stopping" | "dwell";
-  direction: "backward" | "forward";
+  direction: RearDirection;
   frequency: number;
   pass_elapsed: number;
   max_travel_seconds: number | null;
@@ -28,7 +36,7 @@ export interface RunningRecipe {
   stages: { name: string; duration_seconds: number }[];
   thermal?: { maximum_temperature: number; target_cooling_temperature: number };
   humidity?: { lower: number };
-  motion?: { frequency: number; dwell_seconds: number; max_travel_seconds?: number; ball_valve_open?: boolean };
+  motion?: { frequency: number; dwell_seconds: number; max_travel_seconds?: number; ball_valve_open?: boolean; initial_direction?: RearDirection };
 }
 const emptyShed = (name: string) => ({ name, caption: "", temperature: null as number | null,
   humidity: null as number | null, target: 0, beam: "", trolley: null as number | null, mode: "auto", running: false,
@@ -37,6 +45,7 @@ const emptyShed = (name: string) => ({ name, caption: "", temperature: null as n
   stage: "待机", started: 0, elapsed: 0, progress: 0, valve: 0, atom1: false, atom2: false, spray: false,
   motionPhase: null as "travel" | "stopping" | "dwell" | null,
   motionDetail: null as RearMotionDetail | null,
+  trackMemory: null as RearTrackMemory | null,
   fault: null as string | null,
   faultMessage: null as string | null,
   lastTaskSummary: null as LastTaskSummary | null,

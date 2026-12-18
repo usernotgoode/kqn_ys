@@ -140,6 +140,56 @@
 .device-manual-control .switch { flex: 0 0 60px; width: 60px; min-width: 60px; }
 .cycle-confirm-modal { width: 504px; max-width: calc(100vw - 24px); }
 .cycle-confirm-modal .dialog-actions button { flex: none; width: 112px; }
+.rear-start-direction-box {
+  margin: 14px 0 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #d5e2f2;
+  background: #f6f9fd;
+}
+.rear-start-direction-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--navy);
+}
+.rear-start-position-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #e8f1ff;
+  color: #175cd3;
+}
+.rear-start-position-badge.is-overtravel { background: #fef0c7; color: #b54708; }
+.rear-start-position-badge.is-unknown { background: #eaecf0; color: #475467; }
+.rear-start-direction-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.rear-start-direction-buttons button {
+  height: 44px;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.rear-start-direction-hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.rear-start-direction-hint.is-warning {
+  color: #b54708;
+  font-weight: 600;
+}
 
 .realtime-view .recipe-unit { display: grid; grid-template-columns: minmax(0, 1fr) 48px; align-items: center; height: 48px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; }
 .realtime-view .recipe-unit:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }

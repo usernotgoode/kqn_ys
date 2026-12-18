@@ -787,6 +787,25 @@ func (s *AirHTTPServer) handleTanksRoute(w http.ResponseWriter, r *http.Request,
 			core.WriteJSON(w, http.StatusOK, row)
 			return
 		}
+		if body.Mode == "auto" {
+			if _, _, devs, cfgErr := s.loadCurrentConfig(); cfgErr == nil {
+				tank := Tanks[tankID]
+				valveEnabled := false
+				levelEnabled := false
+				for _, d := range devs {
+					if d.ID == tank.ValveID && d.Enabled {
+						valveEnabled = true
+					}
+					if d.ID == tank.LevelID && d.Enabled {
+						levelEnabled = true
+					}
+				}
+				if valveEnabled && !levelEnabled {
+					core.WriteError(w, http.StatusBadRequest, "请先在设备管理中接入并启用该水箱液位传感器，再切换自动模式。")
+					return
+				}
+			}
+		}
 		res, err := s.db.Exec(`UPDATE air_tank_settings SET valve_mode=?, revision=revision+1 WHERE tank_id=? AND revision=?`,
 			body.Mode, tankID, body.Revision)
 		if err != nil {

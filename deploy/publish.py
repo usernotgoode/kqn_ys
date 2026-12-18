@@ -33,10 +33,21 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 BIN_DIR = ROOT / "bin"
 
-DEFAULT_DUAL_TARGETS = ["dual01", "dual02", "dual03", "dual04"]
+DEFAULT_DUAL_TARGETS = ["dual01", "dual02", "dual03", "dual04", "dual05"]
 DEFAULT_AIR_TARGETS = ["air01"]
 ALL_DEFAULT_TARGETS = [*DEFAULT_DUAL_TARGETS, *DEFAULT_AIR_TARGETS]
 TARGET_RE = re.compile(r"^(dual|air)([0-9]{2})$")
+SITE_RE = re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
+RESERVED_SITES = {"server", "releases", "api", "i", "health"}
+
+
+def validate_site(site: str) -> str:
+    s = site.strip()
+    if not s:
+        return ""
+    if s in RESERVED_SITES or not SITE_RE.match(s):
+        raise SystemExit(f"无效的项目目录名: {s}（须为 2-32 位小写字母开头，仅含字母/数字/-/_）")
+    return s
 
 
 def target_to_product_key(target: str) -> str:
@@ -154,11 +165,12 @@ python3 -m py_compile release_server.py
     print("[同步完成] 如更新了 release_server.py，请在服务器执行 sudo systemctl restart ihmeng-ota.service 生效。", flush=True)
 
 
-def read_node_artifact(target: str, arch: str, fallback_version: str) -> tuple[Path, dict]:
+def read_node_artifact(target: str, arch: str, fallback_version: str, site: str = "") -> tuple[Path, dict]:
     slug = target_to_product_slug(target)
-    gz_path = BIN_DIR / f"{target}-linux-{arch}.gz"
-    raw_path = BIN_DIR / f"{target}-linux-{arch}"
-    meta_path = BIN_DIR / f"{target}-linux-{arch}.meta.json"
+    prefix = f"{site}-{target}" if site else target
+    gz_path = BIN_DIR / f"{prefix}-linux-{arch}.gz"
+    raw_path = BIN_DIR / f"{prefix}-linux-{arch}"
+    meta_path = BIN_DIR / f"{prefix}-linux-{arch}.meta.json"
     if not gz_path.is_file() or not raw_path.is_file():
         raise SystemExit(f"缺少节点独立编译产物: {gz_path}，请重新编译（不要传入 --skip-build）。")
     meta: dict = {}
@@ -170,6 +182,7 @@ def read_node_artifact(target: str, arch: str, fallback_version: str) -> tuple[P
     raw_sha = str(meta.get("sha256") or sha256_file(raw_path)).strip().lower()
     built_at = str(meta.get("built_at") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     info = {
+        "site": site,
         "target": target,
         "product": slug,
         "arch": arch,
@@ -195,21 +208,24 @@ def publish_single_target(
     remote_root: str,
     public_url: str,
     keep_versions: int,
+    site: str = "",
 ) -> dict:
-    gz_path, info = read_node_artifact(target, arch, version_arg)
+    gz_path, info = read_node_artifact(target, arch, version_arg, site=site)
     if version_arg and info["version"] != version_arg:
         raise SystemExit(f"本地 {target} 产物版本为 {info['version']}，与传入 --version {version_arg} 不一致。")
 
     version = info["version"]
     filename = info["filename"]
     expected_sha = info["sha256"]
-    rel_dir = f"{remote_root}/releases/{target}"
+    rel_dir = f"{remote_root}/{site}/{target}" if site else f"{remote_root}/releases/{target}"
+    url_prefix = f"releases/{site}/{target}" if site else f"releases/{target}"
     tmp_gz = f"{rel_dir}/{filename}.tmp"
     final_gz = f"{rel_dir}/{filename}"
     tmp_manifest = f"{rel_dir}/manifest.json.tmp"
     final_manifest = f"{rel_dir}/manifest.json"
 
     manifest = {
+        **({"site": site} if site else {}),
         "target": target,
         "product": info["product"],
         "arch": arch,
@@ -218,7 +234,7 @@ def publish_single_target(
         "device_code": info["device_code"],
         "sha256": expected_sha,
         "filename": filename,
-        "download_url": f"{public_url.rstrip('/')}/releases/{target}/{filename}",
+        "download_url": f"{public_url.rstrip('/')}/{url_prefix}/{filename}",
         "size_bytes": info["size_bytes"],
         "raw_bytes": info["raw_bytes"],
         "published_at": info["published_at"],
@@ -296,15 +312,18 @@ def verify_public_releases(
     identity: str,
     public_url: str,
     manifests: list[dict],
+    site: str = "",
 ) -> None:
     check_list = [
         {
-            "target": m["target"],
+            "target": f"{site}/{m['target']}" if site else m["target"],
             "version": m["version"],
             "device_name": m["device_name"],
             "device_code": m["device_code"],
             "sha256": m["sha256"],
-            "manifest_url": f"{public_url.rstrip('/')}/releases/{m['target']}/manifest.json",
+            "manifest_url": f"{public_url.rstrip('/')}/releases/{site}/{m['target']}/manifest.json"
+            if site
+            else f"{public_url.rstrip('/')}/releases/{m['target']}/manifest.json",
         }
         for m in manifests
     ]
@@ -340,8 +359,9 @@ def main() -> None:
     parser.add_argument(
         "--target",
         required=True,
-        help="目标节点列表（逗号分隔），如 dual01、dual02、dual01,dual02、dual-all、air01 或 all（全部 5 个节点）",
+        help="目标节点列表（逗号分隔），如 dual01~dual05、dual-all、air01 或 all（全部 6 个节点）",
     )
+    parser.add_argument("--site", default="", help="可选项目/场站目录名（如 huyi01），上传至 <remote_root>/<site>/<target>/")
     parser.add_argument("--version", default="", help="发布版本号（构建模式必填）")
     parser.add_argument("--arch", choices=["arm64", "amd64"], default="arm64", help="目标 Linux 架构")
     parser.add_argument("--skip-build", action="store_true", help="跳过本地编译，直接发布 bin/ 下现有各节点独立产物")
@@ -362,6 +382,7 @@ def main() -> None:
     if args.sync_server:
         sync_server_files(args.host, args.port, args.identity, args.remote_root)
 
+    site = validate_site(args.site)
     targets = parse_targets(args.target)
 
     if not args.skip_build:
@@ -385,6 +406,8 @@ def main() -> None:
                 "--public-url",
                 args.public_url,
             ]
+            if site:
+                build_cmd.extend(["--site", site])
             if skip_this_web:
                 build_cmd.append("--skip-web")
             subprocess.run(build_cmd, cwd=ROOT, check=True)
@@ -402,19 +425,23 @@ def main() -> None:
             args.remote_root,
             args.public_url,
             args.keep_versions,
+            site=site,
         )
         published.append(m)
 
     if not args.no_verify:
-        verify_public_releases(args.host, args.port, args.identity, args.public_url, published)
+        verify_public_releases(args.host, args.port, args.identity, args.public_url, published, site=site)
 
     base = args.public_url.rstrip("/")
+    install_prefix = f"{base}/i/{site}" if site else f"{base}/i"
     print("=" * 78, flush=True)
     print("  公网按节点独立打包发布完成，实屏一行安装命令（root 终端执行）：", flush=True)
+    if site:
+        print(f"    [选单]   {site} 交互选择 -> wget -qO- {install_prefix} | bash", flush=True)
     for m in published:
         print(
             f"    [{m['target']}] {m['device_name']} ({m['device_code']}) v{m['version']} -> "
-            f"wget -qO- {base}/i/{m['target']} | bash",
+            f"wget -qO- {install_prefix}/{m['target']} | bash",
             flush=True,
         )
     print("=" * 78, flush=True)

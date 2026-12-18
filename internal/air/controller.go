@@ -47,7 +47,10 @@ type outputControlState struct {
 	mustClose       bool
 }
 
-const readingFreshSeconds = 5.0
+const (
+	readingFreshSeconds = 5.0
+	startupGraceSeconds = 15.0
+)
 
 type RuntimeReading struct {
 	Quality           string         `json:"quality"`
@@ -98,6 +101,7 @@ type TankController struct {
 	events       []ControllerEvent
 	monitored    map[string]bool
 	monitorSince float64
+	isolated     bool
 }
 
 func NewTankController() *TankController {
@@ -537,6 +541,7 @@ func (c *TankController) stepPurifier(tank TankRoleMap, current *bool, v3Current
 func (c *TankController) resetMonitoring(devices []ConfiguredDevice, isolated bool, now float64) {
 	c.monitored = make(map[string]bool)
 	c.monitorSince = now
+	c.isolated = isolated
 	clear(c.faults)
 	if !isolated {
 		for _, d := range devices {
@@ -553,17 +558,28 @@ func (c *TankController) observeTank(tank TankRoleMap, writable map[string]bool,
 	valve, device := enabled[tank.ValveID], enabled[tank.DeviceID]
 	levelExpected := enabled[tank.LevelID] || (valve && c.settings[tank.TankID].Mode != "manual")
 	if !levelExpected && !valve && !device {
+		if !c.isolated {
+			if previous, known := c.faults[tank.TankID]; !known || previous {
+				c.events = append(c.events, ControllerEvent{TankID: tank.TankID, HasTank: true, Fault: false})
+				c.faults[tank.TankID] = false
+			}
+		}
 		return
 	}
+	levelMissingConfig := levelExpected && !enabled[tank.LevelID]
 	fault := (levelExpected && level == nil) ||
 		(valve && (!writable[tank.ValveID] || valveFB == nil)) ||
 		(device && (!writable[tank.DeviceID] || deviceFB == nil))
 	previous, known := c.faults[tank.TankID]
-	// 初始未知只等待首个采样窗口。首次有效也要对账，关闭重启前未恢复的记录。
-	if (known && previous == fault) || (!known && fault && now-c.monitorSince < readingFreshSeconds) {
+	// 初始未知等待启动/重载首轮采样宽限期；首次有效立即对账，关闭重启前未恢复记录。
+	if (known && previous == fault) || (!known && fault && now-c.monitorSince < startupGraceSeconds) {
 		return
 	}
-	c.events = append(c.events, ControllerEvent{TankID: tank.TankID, HasTank: true, Fault: fault})
+	ev := ControllerEvent{TankID: tank.TankID, HasTank: true, Fault: fault}
+	if fault && levelMissingConfig {
+		ev.Message = "自动模式需要液位传感器，当前未接入，请检查设备配置或切换手动模式。"
+	}
+	c.events = append(c.events, ev)
 	c.faults[tank.TankID] = fault
 }
 

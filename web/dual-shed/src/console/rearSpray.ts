@@ -1,4 +1,5 @@
 import { shallowRef } from "vue";
+import type { RearDirection, RearTrackMemory } from "./state";
 
 const storageKey = "curing-ui-rear-spray-v3";
 
@@ -91,7 +92,84 @@ export function saveRearSprayRecipe(draft: RearSprayRecipe): string {
   return "";
 }
 
-export function rearRecipePayload(rearInstrumentsInstalled = false) {
+export interface RearStartContext {
+  defaultDirection: RearDirection;
+  lockedDirection: RearDirection | null;
+  positionLabel: string;
+  positionTone: "normal" | "overtravel" | "unknown";
+  sourceHint: string;
+}
+
+export function resolveRearStartContext(
+  frontTriggered: boolean,
+  rearTriggered: boolean,
+  memory: RearTrackMemory | null,
+): RearStartContext {
+  if (rearTriggered && !frontTriggered) {
+    return {
+      defaultDirection: "forward",
+      lockedDirection: "forward",
+      positionLabel: "后行程开关有车（后越位区）",
+      positionTone: "overtravel",
+      sourceHint: "当前已触发后行程开关，启动后将向前行走",
+    };
+  }
+  if (frontTriggered && !rearTriggered) {
+    return {
+      defaultDirection: "backward",
+      lockedDirection: "backward",
+      positionLabel: "前行程开关有车（前越位区）",
+      positionTone: "overtravel",
+      sourceHint: "当前已触发前行程开关，启动后将向后行走",
+    };
+  }
+  if (memory?.zone === "rear_overtravel") {
+    return {
+      defaultDirection: "forward",
+      lockedDirection: null,
+      positionLabel: "上次停在后越位区",
+      positionTone: "overtravel",
+      sourceHint: "根据上次记录默认向前行走，可按现场位置手动改向",
+    };
+  }
+  if (memory?.zone === "front_overtravel") {
+    return {
+      defaultDirection: "backward",
+      lockedDirection: null,
+      positionLabel: "上次停在前越位区",
+      positionTone: "overtravel",
+      sourceHint: "根据上次记录默认向后行走，可按现场位置手动改向",
+    };
+  }
+  const recordedDir: RearDirection | null =
+    memory?.next_direction === "forward" || memory?.next_direction === "backward"
+      ? memory.next_direction
+      : memory?.last_direction === "forward" || memory?.last_direction === "backward"
+        ? memory.last_direction
+        : null;
+  if (recordedDir) {
+    const dirWord = recordedDir === "forward" ? "向前" : "向后";
+    const lastWord = memory?.last_direction === "forward" ? "向前" : memory?.last_direction === "backward" ? "向后" : "";
+    return {
+      defaultDirection: recordedDir,
+      lockedDirection: null,
+      positionLabel: memory?.zone === "between" ? "两行程开关之间" : `上次${lastWord || dirWord}运行`,
+      positionTone: memory?.zone === "between" ? "normal" : "unknown",
+      sourceHint: lastWord
+        ? `上次${lastWord}运行未到行程开关，默认继续${dirWord}（可手动改向）`
+        : `根据上次记录默认${dirWord}行走（可手动改向）`,
+    };
+  }
+  return {
+    defaultDirection: "backward",
+    lockedDirection: null,
+    positionLabel: "无上次运行记录",
+    positionTone: "unknown",
+    sourceHint: "默认向后行走，请确认小车实际位置后选择方向",
+  };
+}
+
+export function rearRecipePayload(rearInstrumentsInstalled = false, initialDirection?: RearDirection) {
   const recipe = rearSprayRecipe.value;
   return {
     kind: "rear_spray",
@@ -101,6 +179,7 @@ export function rearRecipePayload(rearInstrumentsInstalled = false) {
       dwell_seconds: Number(recipe.dwellMinutes) * 60,
       max_travel_seconds: Number(recipe.passTimeoutMinutes) * 60,
       ball_valve_open: Boolean(rearInstrumentsInstalled && recipe.ballValveOpen),
+      ...(initialDirection ? { initial_direction: initialDirection } : {}),
     },
   };
 }

@@ -133,6 +133,10 @@ type DualRuntime struct {
 	rearStopAckMono             float64
 	rearDriveWriteFails         int
 	rearDriveRetryAfter         float64
+	rearManualMoveDir           int
+	rearManualMoveMono          float64
+	rearPrevFrontLimit          *bool
+	rearPrevRearLimit           *bool
 	vfdLastMoving               bool
 	historyCarry                map[string]map[string]any
 	pendingFinishedCycles       map[string]map[string]any
@@ -712,6 +716,12 @@ func (rt *DualRuntime) writeHardwareOutputWithOpts(output string, value any, def
 				rt.rearStopAckMono = nowMono
 				rt.vfdLastMoving = false
 			}
+			if isOutputClosedValue(output, value) {
+				if sh := rt.sheds[outputShed(output)]; sh != nil && sh.Shutdown[output] == "failed" {
+					sh.Shutdown[output] = "executed"
+					rt.saveCheckpointLocked()
+				}
+			}
 			rt.mu.Unlock()
 			rt.tracker.Notify()
 		}
@@ -836,12 +846,22 @@ closeOutputs:
 		if !manSet[t.out] {
 			continue
 		}
-		if _, err := rt.writeHardwareOutput(t.out, t.val); err != nil {
+		_, wErr := rt.writeHardwareOutput(t.out, t.val)
+		rt.mu.Lock()
+		sh := rt.sheds[outputShed(t.out)]
+		if wErr != nil {
 			allOK = false
-			items[t.out] = EmergencyItem{Status: "failed", Message: err.Error()}
+			items[t.out] = EmergencyItem{Status: "failed", Message: wErr.Error()}
+			if sh != nil {
+				sh.Shutdown[t.out] = "failed"
+			}
 		} else {
 			items[t.out] = EmergencyItem{Status: "executed", Message: "停止指令已写入，设备状态待核实。"}
+			if sh != nil {
+				sh.Shutdown[t.out] = "executed"
+			}
 		}
+		rt.mu.Unlock()
 	}
 
 	rt.mu.Lock()
@@ -852,6 +872,7 @@ closeOutputs:
 		rt.emergency.Status = "partial_failure"
 	}
 	rt.emergency.Items = items
+	rt.saveCheckpointLocked()
 	rt.mu.Unlock()
 
 	rt.finishCommandDB(cmd.ID, "executed", map[string]any{"message": "急停指令已执行完毕。", "items": items})
@@ -1081,6 +1102,7 @@ func (rt *DualRuntime) executeNormalCommand(cmd CommandRecord) {
 			sh.Mode = "auto"
 			sh.ManualDevices = map[string]bool{}
 			sh.Cycles = map[string]ManualCycleState{}
+			sh.Shutdown = map[string]string{}
 			sh.Recovery = nil
 			sh.Fault = nil
 			sh.FaultMessage = nil
@@ -1128,6 +1150,16 @@ func (rt *DualRuntime) executeNormalCommand(cmd CommandRecord) {
 			rt.finishCommandDB(cmd.ID, "rejected", map[string]any{"code": "interlock_failed", "message": "低温棚变频器、水阀或前后行程开关未就绪（或两行程同时触发），无法启动移动喷淋。"})
 			return
 		}
+		if frontLim && !rearLim && rRec.Motion.InitialDirection == "forward" {
+			rt.mu.Unlock()
+			rt.finishCommandDB(cmd.ID, "rejected", map[string]any{"code": "direction_blocked", "message": "当前前行程开关有车，不可向前启动，请选择向后方向。"})
+			return
+		}
+		if rearLim && !frontLim && rRec.Motion.InitialDirection == "backward" {
+			rt.mu.Unlock()
+			rt.finishCommandDB(cmd.ID, "rejected", map[string]any{"code": "direction_blocked", "message": "当前后行程开关有车，不可向后启动，请选择向前方向。"})
+			return
+		}
 		sh := rt.sheds["rear"]
 		expISO := nowTime.Add(time.Duration(totalSec) * time.Second).Format(time.RFC3339Nano)
 		task := &CuringTask{
@@ -1146,12 +1178,25 @@ func (rt *DualRuntime) executeNormalCommand(cmd CommandRecord) {
 		sh.Mode = "auto"
 		sh.ManualDevices = map[string]bool{}
 		sh.ManualFrequency = nil
+		sh.Shutdown = map[string]string{}
 		sh.Recovery = nil
 		sh.Fault = nil
 		sh.FaultMessage = nil
 		sh.Task = task
 		rt.rearRecipe = rRec
-		rt.rearMotion = NewRearMotionEngine(rRec.Motion, frontLim, rearLim, now)
+		rt.rearMotion = NewRearMotionEngine(rRec.Motion, frontLim, rearLim, sh.TrackMemory, now)
+		chosenDir := rearDirString(rt.rearMotion.direction)
+		startZone := "between"
+		if frontLim {
+			startZone = "front_overtravel"
+		} else if rearLim {
+			startZone = "rear_overtravel"
+		} else if sh.TrackMemory != nil && sh.TrackMemory.Zone == "front_overtravel" && chosenDir == "backward" {
+			startZone = "front_overtravel"
+		} else if sh.TrackMemory != nil && sh.TrackMemory.Zone == "rear_overtravel" && chosenDir == "forward" {
+			startZone = "rear_overtravel"
+		}
+		rt.updateRearTrackMemoryLocked(startZone, chosenDir, chosenDir)
 		rt.rearCommFaultSince = map[string]float64{}
 		rt.rearValveSkipLogged = false
 		rt.rearValveWriteFails = 0
@@ -1160,6 +1205,8 @@ func (rt *DualRuntime) executeNormalCommand(cmd CommandRecord) {
 		rt.rearStopAckMono = 0
 		rt.rearDriveWriteFails = 0
 		rt.rearDriveRetryAfter = 0
+		rt.rearManualMoveDir = 0
+		rt.rearManualMoveMono = 0
 		rt.persistTaskLocked(task)
 		rt.saveCheckpointLocked()
 		rt.mu.Unlock()
@@ -1174,12 +1221,23 @@ func (rt *DualRuntime) executeNormalCommand(cmd CommandRecord) {
 		rt.finishCommandDB(cmd.ID, "executed", map[string]any{"message": "养护任务已停止，正在安全关闭设备。"})
 
 	case "resume":
+		now := rt.Mono()
 		rt.mu.Lock()
 		sh := rt.sheds[shedID]
 		if sh == nil || sh.Task == nil || sh.Recovery == nil {
 			rt.mu.Unlock()
 			rt.finishCommandDB(cmd.ID, "rejected", map[string]any{"code": "no_recovery", "message": "当前无可恢复的暂停任务。"})
 			return
+		}
+		if shedID == "rear" && rt.rearMotion == nil && rt.rearRecipe != nil {
+			fl, okFL := rt.freshBoolReadingLocked("rear.left.slow", "triggered", now)
+			rl, okRL := rt.freshBoolReadingLocked("rear.right.stop", "triggered", now)
+			if !okFL || !okRL || (fl && rl) {
+				rt.mu.Unlock()
+				rt.finishCommandDB(cmd.ID, "rejected", map[string]any{"code": "interlock_failed", "message": "低温棚前后行程开关未就绪（或同时触发），无法恢复移动喷淋。"})
+				return
+			}
+			rt.rearMotion = NewRearMotionEngine(rt.rearRecipe.Motion, fl, rl, sh.TrackMemory, now)
 		}
 		sh.Recovery = nil
 		sh.Fault = nil
@@ -1366,6 +1424,9 @@ func (rt *DualRuntime) executeNormalCommand(cmd CommandRecord) {
 		if output == "front.atomizer1" || output == "front.atomizer2" {
 			rt.syncFrontWaterValve()
 		}
+		if output == "rear.frequency1" || output == "rear.frequency2" {
+			rt.recordRearManualOutput(val)
+		}
 		rt.finishCommandDB(cmd.ID, "executed", map[string]any{
 			"commanded":          wr.Commanded,
 			"register_confirmed": wr.RegisterConfirmed,
@@ -1468,10 +1529,15 @@ func (rt *DualRuntime) executeNormalCommand(cmd CommandRecord) {
 	case "activate_configuration":
 		rev := toIntDefault(p["revision"], 0)
 		expRev := toIntDefault(p["expected_revision"], 0)
+		now := rt.Mono()
 		rt.mu.Lock()
-		if rt.sheds["front"].Task != nil || rt.sheds["rear"].Task != nil {
+		blockCode, blockMsg, dirty := rt.checkActivateConfigurationIdleLocked(now)
+		if dirty {
+			rt.saveCheckpointLocked()
+		}
+		if blockCode != "" {
 			rt.mu.Unlock()
-			rt.finishCommandDB(cmd.ID, "rejected", map[string]any{"code": "not_idle", "message": "激活新设备配置前请先停止两棚养护任务。"})
+			rt.finishCommandDB(cmd.ID, "rejected", map[string]any{"code": blockCode, "message": blockMsg})
 			return
 		}
 		if rt.configRev != expRev {
@@ -1607,10 +1673,236 @@ func (rt *DualRuntime) stopShedTask(shedID, finalStatus string, faultMsg *string
 			rt.mu.Unlock()
 		}
 	}
+	rt.mu.Lock()
+	rt.saveCheckpointLocked()
+	rt.mu.Unlock()
 	rt.tracker.Notify()
 	if rt.mqttMgr != nil {
 		rt.mqttMgr.PublishNow()
 	}
+}
+
+var dualControllableOutputs = []string{
+	"front.valve",
+	"front.water",
+	"front.spray",
+	"front.atomizer1",
+	"front.atomizer2",
+	"rear.frequency1",
+	"rear.frequency2",
+	"rear.water",
+	"rear.valve",
+}
+
+func outputDeviceID(output string) string {
+	switch output {
+	case "rear.frequency1":
+		return "rear.vfd1"
+	case "rear.frequency2":
+		return "rear.vfd2"
+	default:
+		return output
+	}
+}
+
+func outputKeyForDeviceID(devID string) string {
+	switch devID {
+	case "rear.vfd1":
+		return "rear.frequency1"
+	case "rear.vfd2":
+		return "rear.frequency2"
+	case "front.valve", "front.water", "front.spray", "front.atomizer1", "front.atomizer2", "rear.water", "rear.valve":
+		return devID
+	default:
+		return ""
+	}
+}
+
+func outputShed(output string) string {
+	if strings.HasPrefix(output, "rear.") {
+		return "rear"
+	}
+	return "front"
+}
+
+func outputDisplayName(output string) string {
+	switch output {
+	case "front.valve":
+		return "高温棚电动球阀"
+	case "front.water":
+		return "高温棚雾化供水电磁阀"
+	case "front.spray":
+		return "高温棚喷淋电磁阀"
+	case "front.atomizer1":
+		return "高温棚A侧雾化器"
+	case "front.atomizer2":
+		return "高温棚B侧雾化器"
+	case "rear.frequency1":
+		return "低温棚变频器"
+	case "rear.frequency2":
+		return "低温棚变频器2"
+	case "rear.water":
+		return "低温棚电磁阀"
+	case "rear.valve":
+		return "低温棚电动球阀"
+	default:
+		return output
+	}
+}
+
+func isOutputClosedValue(output string, val any) bool {
+	if val == nil {
+		return true
+	}
+	switch output {
+	case "front.valve", "rear.valve", "rear.frequency1", "rear.frequency2":
+		f, ok := asFloat(val)
+		return !ok || math.Abs(f) <= 0.05
+	default:
+		b, ok := val.(bool)
+		return !ok || !b
+	}
+}
+
+func closedOutputZeroValue(output string) any {
+	switch output {
+	case "front.valve", "rear.valve", "rear.frequency1", "rear.frequency2":
+		return 0.0
+	default:
+		return false
+	}
+}
+
+func (rt *DualRuntime) isReadingConfirmedClosedLocked(output string, nowMono float64) bool {
+	devID := outputDeviceID(output)
+	r, ok := rt.readings[devID]
+	if !ok || r.Quality != "good" || r.SampleMono <= 0 || (nowMono-r.SampleMono) > rt.staleWindowForLocked(devID, 0) {
+		return false
+	}
+	switch output {
+	case "front.valve", "rear.valve":
+		if !r.FeedbackConfirmed {
+			return false
+		}
+		ov, okF := asFloat(r.Values["opening"])
+		return okF && ov <= 1.0
+	case "rear.frequency1", "rear.frequency2":
+		fv, okF := asFloat(r.Values["frequency"])
+		rb, okR := r.Values["running"].(bool)
+		return okF && math.Abs(fv) <= 0.05 && (!okR || !rb)
+	default:
+		bv, okB := r.Values["enabled"].(bool)
+		return okB && !bv
+	}
+}
+
+func (rt *DualRuntime) isReadingConfirmedOpenLocked(output string, nowMono float64) bool {
+	devID := outputDeviceID(output)
+	r, ok := rt.readings[devID]
+	if !ok || r.Quality != "good" || r.SampleMono <= 0 || (nowMono-r.SampleMono) > rt.staleWindowForLocked(devID, 0) {
+		return false
+	}
+	switch output {
+	case "front.valve", "rear.valve":
+		if !r.FeedbackConfirmed {
+			return false
+		}
+		ov, okF := asFloat(r.Values["opening"])
+		return okF && ov > 1.0
+	case "rear.frequency1", "rear.frequency2":
+		fv, okF := asFloat(r.Values["frequency"])
+		rb, okR := r.Values["running"].(bool)
+		return (okF && math.Abs(fv) > 0.05) || (okR && rb)
+	default:
+		bv, okB := r.Values["enabled"].(bool)
+		return okB && bv
+	}
+}
+
+func (rt *DualRuntime) reconcileShutdownOnReadingLocked(devID string, nowMono float64) bool {
+	outKey := outputKeyForDeviceID(devID)
+	if outKey == "" {
+		return false
+	}
+	sh := rt.sheds[outputShed(outKey)]
+	if sh == nil || sh.Shutdown[outKey] != "failed" {
+		return false
+	}
+	if !rt.isReadingConfirmedClosedLocked(outKey, nowMono) {
+		return false
+	}
+	sh.Shutdown[outKey] = "executed"
+	if !isOutputClosedValue(outKey, rt.outputs[outKey]) {
+		rt.outputs[outKey] = closedOutputZeroValue(outKey)
+	}
+	return true
+}
+
+func (rt *DualRuntime) checkActivateConfigurationIdleLocked(nowMono float64) (string, string, bool) {
+	// 1. 养护任务仍在运行或暂停待恢复
+	var taskReasons []string
+	if sh := rt.sheds["front"]; sh != nil && sh.Task != nil {
+		if sh.Recovery != nil {
+			taskReasons = append(taskReasons, "高温棚有暂停待恢复的养护任务")
+		} else {
+			taskReasons = append(taskReasons, "高温棚正在运行养护任务")
+		}
+	}
+	if sh := rt.sheds["rear"]; sh != nil && sh.Task != nil {
+		if sh.Recovery != nil {
+			taskReasons = append(taskReasons, "低温棚有暂停待恢复的养护任务")
+		} else {
+			taskReasons = append(taskReasons, "低温棚正在运行养护任务")
+		}
+	}
+	if len(taskReasons) > 0 {
+		return "not_idle", strings.Join(taskReasons, "、") + "，请先在实时状态页停止养护后再修改配置。", false
+	}
+
+	// 2. 上次关闭指令未确认（先按最新有效反馈核对，已确认关闭则自动清除）
+	dirty := false
+	var unconfirmed []string
+	for _, out := range dualControllableOutputs {
+		devID := outputDeviceID(out)
+		cfg, exists := rt.deviceByID[devID]
+		if !exists || !cfg.Enabled {
+			continue
+		}
+		sh := rt.sheds[outputShed(out)]
+		if sh == nil || sh.Shutdown[out] != "failed" {
+			continue
+		}
+		if rt.reconcileShutdownOnReadingLocked(devID, nowMono) {
+			dirty = true
+			continue
+		}
+		unconfirmed = append(unconfirmed, outputDisplayName(out))
+	}
+	if len(unconfirmed) > 0 {
+		return "shutdown_unconfirmed", strings.Join(unconfirmed, "、") + " 上次关闭指令未确认，请检查该设备连接后再试。", dirty
+	}
+
+	// 3. 仍有未关闭的手动输出、定时循环或实时反馈未归零/未关闭的已启用设备
+	var activeOutputs []string
+	for _, out := range dualControllableOutputs {
+		devID := outputDeviceID(out)
+		cfg, exists := rt.deviceByID[devID]
+		enabled := exists && cfg.Enabled
+		hasCycle := false
+		if rt.sheds["front"] != nil && rt.sheds["front"].Cycles != nil {
+			_, hasCycle = rt.sheds["front"].Cycles[out]
+		}
+		cmdOpen := !isOutputClosedValue(out, rt.outputs[out])
+		fbOpen := enabled && rt.isReadingConfirmedOpenLocked(out, nowMono)
+		if (enabled && (cmdOpen || fbOpen)) || hasCycle {
+			activeOutputs = append(activeOutputs, outputDisplayName(out))
+		}
+	}
+	if len(activeOutputs) > 0 {
+		return "outputs_active", "请先在实时状态页关闭设备输出（" + strings.Join(activeOutputs, "、") + "），再修改配置。", dirty
+	}
+
+	return "", "", dirty
 }
 
 func (rt *DualRuntime) freshBoolReadingLocked(devID, key string, nowMono float64) (bool, bool) {
@@ -1620,6 +1912,154 @@ func (rt *DualRuntime) freshBoolReadingLocked(devID, key string, nowMono float64
 	}
 	b, isB := r.Values[key].(bool)
 	return b, isB
+}
+
+func (rt *DualRuntime) updateRearTrackMemoryLocked(zone, lastDir, nextDir string) bool {
+	sh := rt.sheds["rear"]
+	if sh == nil {
+		return false
+	}
+	if zone == "" {
+		zone = "unknown"
+	}
+	cur := sh.TrackMemory
+	if cur != nil && cur.Zone == zone && cur.LastDirection == lastDir && cur.NextDirection == nextDir {
+		return false
+	}
+	sh.TrackMemory = &RearTrackMemory{
+		LastDirection: lastDir,
+		NextDirection: nextDir,
+		Zone:          zone,
+		UpdatedAt:     time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	return true
+}
+
+func (rt *DualRuntime) recordRearManualOutput(val any) {
+	speed, ok := asFloat(val)
+	if !ok {
+		return
+	}
+	now := rt.Mono()
+	rt.mu.Lock()
+	changed := false
+	if math.Abs(speed) > 0.05 {
+		dir := 1
+		dirStr := "backward"
+		if speed < 0 {
+			dir = -1
+			dirStr = "forward"
+		}
+		rt.rearManualMoveDir = dir
+		rt.rearManualMoveMono = now
+
+		fl, okFL := rt.freshBoolReadingLocked("rear.left.slow", "triggered", now)
+		rl, okRL := rt.freshBoolReadingLocked("rear.right.stop", "triggered", now)
+		curZone := "unknown"
+		if rt.sheds["rear"] != nil && rt.sheds["rear"].TrackMemory != nil && rt.sheds["rear"].TrackMemory.Zone != "" {
+			curZone = rt.sheds["rear"].TrackMemory.Zone
+		}
+		zone := curZone
+		nextDir := dirStr
+		if okRL && rl && !(okFL && fl) {
+			zone = "rear_overtravel"
+			nextDir = "forward"
+		} else if okFL && fl && !(okRL && rl) {
+			zone = "front_overtravel"
+			nextDir = "backward"
+		} else if curZone == "rear_overtravel" {
+			zone = "rear_overtravel"
+			nextDir = "forward"
+		} else if curZone == "front_overtravel" {
+			zone = "front_overtravel"
+			nextDir = "backward"
+		}
+		changed = rt.updateRearTrackMemoryLocked(zone, dirStr, nextDir)
+	} else {
+		// 手动停机保留最近方向与时刻，供惯性滑行过限位时继续归属判定
+		rt.rearManualMoveMono = now
+	}
+	if changed {
+		rt.saveCheckpointLocked()
+	}
+	rt.mu.Unlock()
+	if changed {
+		rt.tracker.Notify()
+	}
+}
+
+func (rt *DualRuntime) observeRearManualLimitsLocked(nowMono float64) bool {
+	fl, okFL := rt.freshBoolReadingLocked("rear.left.slow", "triggered", nowMono)
+	rl, okRL := rt.freshBoolReadingLocked("rear.right.stop", "triggered", nowMono)
+	prevFL := rt.rearPrevFrontLimit
+	prevRL := rt.rearPrevRearLimit
+	if okFL {
+		v := fl
+		rt.rearPrevFrontLimit = &v
+	}
+	if okRL {
+		v := rl
+		rt.rearPrevRearLimit = &v
+	}
+
+	sh := rt.sheds["rear"]
+	if sh == nil {
+		return false
+	}
+	// 自动运行期间由 stepAutomaticControl 维护方向与越位区
+	if sh.Task != nil && sh.Task.Status == "running" && sh.Recovery == nil && !sh.ManualDevices["rear.frequency1"] {
+		return false
+	}
+	if okFL && okRL && fl && rl {
+		return false
+	}
+
+	dir := 0
+	if cmdF, okF := asFloat(rt.outputs["rear.frequency1"]); okF && math.Abs(cmdF) > 0.05 {
+		if cmdF > 0 {
+			dir = 1
+		} else {
+			dir = -1
+		}
+	} else if rt.rearManualMoveDir != 0 && (rt.vfdLastMoving || (nowMono-rt.rearManualMoveMono) <= 10.0) {
+		dir = rt.rearManualMoveDir
+	}
+
+	prevLastDir := ""
+	if sh.TrackMemory != nil {
+		prevLastDir = sh.TrackMemory.LastDirection
+	}
+
+	switch {
+	case dir > 0:
+		if okRL && rl {
+			return rt.updateRearTrackMemoryLocked("rear_overtravel", "backward", "forward")
+		}
+		if okFL && fl {
+			return rt.updateRearTrackMemoryLocked("front_overtravel", "backward", "backward")
+		}
+		if okFL && !fl && prevFL != nil && *prevFL {
+			return rt.updateRearTrackMemoryLocked("between", "backward", "backward")
+		}
+	case dir < 0:
+		if okFL && fl {
+			return rt.updateRearTrackMemoryLocked("front_overtravel", "forward", "backward")
+		}
+		if okRL && rl {
+			return rt.updateRearTrackMemoryLocked("rear_overtravel", "forward", "forward")
+		}
+		if okRL && !rl && prevRL != nil && *prevRL {
+			return rt.updateRearTrackMemoryLocked("between", "forward", "forward")
+		}
+	default:
+		if okRL && rl && !(okFL && fl) {
+			return rt.updateRearTrackMemoryLocked("rear_overtravel", prevLastDir, "forward")
+		}
+		if okFL && fl && !(okRL && rl) {
+			return rt.updateRearTrackMemoryLocked("front_overtravel", prevLastDir, "backward")
+		}
+	}
+	return false
 }
 
 func (rt *DualRuntime) stepAutomaticControl() {
@@ -2165,11 +2605,34 @@ func (rt *DualRuntime) stepAutomaticControl() {
 								stoppedOK = true
 							}
 						}
+						prevPhase := rt.rearMotion.phase
+						prevLeftOrigin := rt.rearMotion.leftOrigin
 						tf, ts, mErr := rt.rearMotion.Step(fl, rl, now, rShed.ManualFrequency, stoppedOK)
 						if mErr != nil {
 							msg := mErr.Error()
 							rearFault = &msg
 						} else {
+							trackChanged := false
+							if prevPhase == "travel" && rt.rearMotion.phase == "stopping" {
+								if rt.rearMotion.direction > 0 {
+									trackChanged = rt.updateRearTrackMemoryLocked("rear_overtravel", "backward", "forward")
+								} else {
+									trackChanged = rt.updateRearTrackMemoryLocked("front_overtravel", "forward", "backward")
+								}
+							} else if prevPhase == "dwell" && rt.rearMotion.phase == "travel" {
+								newDir := rearDirString(rt.rearMotion.direction)
+								zone := "front_overtravel"
+								if newDir == "forward" {
+									zone = "rear_overtravel"
+								}
+								trackChanged = rt.updateRearTrackMemoryLocked(zone, newDir, newDir)
+							} else if !prevLeftOrigin && rt.rearMotion.leftOrigin && rt.rearMotion.phase == "travel" {
+								curDir := rearDirString(rt.rearMotion.direction)
+								trackChanged = rt.updateRearTrackMemoryLocked("between", curDir, curDir)
+							}
+							if trackChanged {
+								rt.saveCheckpointLocked()
+							}
 							curF, _ := asFloat(rt.outputs["rear.frequency1"])
 							curS := asBool(rt.outputs["rear.water"])
 							wantF := !rShed.ManualDevices["rear.frequency1"] && math.Abs(curF-tf) > 0.05
@@ -2921,6 +3384,10 @@ func (rt *DualRuntime) applyDualPolledReading(dev DualDeviceRow, rd serialbus.De
 	}
 
 	// 投影继电器输入(A通道 -> switch triggered)与输出(B通道 -> solenoid/atomizer enabled)
+	shutdownCleared := false
+	if rd.Quality == "good" && rt.reconcileShutdownOnReadingLocked(dev.ID, nowMono) {
+		shutdownCleared = true
+	}
 	if IsDualRelayID(dev.ID) {
 		for _, ed := range allDevs {
 			if !ed.Enabled || IsDualRelayID(ed.ID) {
@@ -2959,12 +3426,21 @@ func (rt *DualRuntime) applyDualPolledReading(dev DualDeviceRow, rd serialbus.De
 							FeedbackScope:     "relay_coil",
 							SampleMono:        nowMono,
 						}
+						if rt.reconcileShutdownOnReadingLocked(ed.ID, nowMono) {
+							shutdownCleared = true
+						}
 						continue
 					}
 				}
 				rt.readings[ed.ID] = DualReading{Quality: "offline", Values: map[string]any{}, SampleMono: nowMono}
 			}
 		}
+		if rd.Quality == "good" && rt.observeRearManualLimitsLocked(nowMono) {
+			shutdownCleared = true
+		}
+	}
+	if shutdownCleared {
+		rt.saveCheckpointLocked()
 	}
 
 	if nowOffline && !prevOffline {

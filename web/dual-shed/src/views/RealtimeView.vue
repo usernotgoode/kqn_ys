@@ -7,8 +7,8 @@ import FrontDeviceControls from "../components/FrontDeviceControls.vue";
 import FrontRecipeSettings from "../components/FrontRecipeSettings.vue";
 import RearSprayPanel from "../components/RearSprayPanel.vue";
 import RearSpraySettings from "../components/RearSpraySettings.vue";
-import { rearDevices, rearRecipeError, rearRecipePayload, rearStartSummary } from "../console/rearSpray";
-import { sheds, duration, beams, notify, preferences, type ShedId } from "../console/state";
+import { rearDevices, rearRecipeError, rearRecipePayload, rearStartSummary, resolveRearStartContext } from "../console/rearSpray";
+import { sheds, duration, beams, notify, preferences, type RearDirection, type ShedId } from "../console/state";
 import { beamSelectionError } from "../console/curing";
 import { autoRecipe, phaseNames, humidityLimits, coolingTarget, frontRecipePayload, recipeStartError } from "../console/recipes";
 import { backend, cycleBlockReason, localControlBlockReason, sendCommand, messageOf, isDeviceConnected, numeric, CommandRejected } from "../console/backend";
@@ -41,6 +41,28 @@ watch(() => [selectedShed.value, shed.value.beam, shed.value.trolley], () => {
 type CycleAction = { kind: "start" | "stop" | "resume"; shedId: ShedId };
 const pending = ref<CycleAction | null>(null);
 const faultDetails = ref<string[] | null>(null);
+const rearStartDirection = ref<RearDirection>("backward");
+const rearStartContext = computed(() => {
+  const frontTriggered = isDeviceConnected("rear.left.slow") && backend.values["rear.left.slow"]?.values?.triggered === true;
+  const rearTriggered = isDeviceConnected("rear.right.stop") && backend.values["rear.right.stop"]?.values?.triggered === true;
+  return resolveRearStartContext(frontTriggered, rearTriggered, sheds.rear.trackMemory);
+});
+const rearStartOverrideWarning = computed(() => {
+  if (rearStartContext.value.lockedDirection) return "";
+  const zone = sheds.rear.trackMemory?.zone;
+  if (zone === "rear_overtravel" && rearStartDirection.value === "backward") {
+    return "记录显示上次在后越位区，向后启动前请确认小车不在后挡板侧";
+  }
+  if (zone === "front_overtravel" && rearStartDirection.value === "forward") {
+    return "记录显示上次在前越位区，向前启动前请确认小车不在前挡板侧";
+  }
+  return "";
+});
+watch(() => rearStartContext.value.lockedDirection, locked => {
+  if (pending.value?.kind === "start" && pending.value.shedId === "rear" && locked) {
+    rearStartDirection.value = locked;
+  }
+});
 const frontStartFaults = computed(() => {
   const sprayEnabled = devices.some(item => item.id === "front.spray" && item.enabled);
   const faults: string[] = frontDevices.filter(device => {
@@ -105,6 +127,7 @@ function requestStart() {
   if (id === "rear" && sheds.rear.spray) return notify("请先关闭电磁阀。");
   const error = operationHint.value || (id === "front" ? recipeStartError() : rearRecipeError());
   if (error) return notify(error);
+  if (id === "rear") rearStartDirection.value = rearStartContext.value.defaultDirection;
   pending.value = { kind: "start", shedId: id };
 }
 async function executeCycleAction(action: CycleAction | null) {
@@ -125,7 +148,8 @@ async function executeCycleAction(action: CycleAction | null) {
       if (!await chooseBeam()) return;
       const id = action.shedId;
       if (id !== "front" && sheds[id].mode !== "auto") await sendCommand("set_mode", { shed: id, mode: "auto" });
-      await sendCommand("start", { shed: id, recipe: id === "front" ? frontRecipePayload() : rearRecipePayload(backend.rearInstrumentsInstalled) });
+      const direction = id === "rear" ? (rearStartContext.value.lockedDirection ?? rearStartDirection.value) : undefined;
+      await sendCommand("start", { shed: id, recipe: id === "front" ? frontRecipePayload() : rearRecipePayload(backend.rearInstrumentsInstalled, direction) });
     }
     pending.value = null;
   } catch (e) {
@@ -368,6 +392,27 @@ const rearSubTimerSubtext = computed(() => {
           <div v-for="item in rearStartSummary(backend.rearInstrumentsInstalled)" :key="item.label"><span>{{ item.label }}</span><b>{{ item.value }}</b></div>
         </div>
         <p v-else class="dialog-copy">确认结束当前养生？</p>
+        <div v-if="pending.kind === 'start' && pending.shedId === 'rear'" class="rear-start-direction-box" role="group" aria-label="启动行进方向确认">
+          <div class="rear-start-direction-head">
+            <span>初始行进方向</span>
+            <span class="rear-start-position-badge" :class="`is-${rearStartContext.positionTone}`">{{ rearStartContext.positionLabel }}</span>
+          </div>
+          <div class="rear-start-direction-buttons">
+            <button type="button"
+              :class="rearStartDirection === 'forward' ? 'primary' : 'secondary'"
+              :aria-pressed="rearStartDirection === 'forward'"
+              :disabled="busy || rearStartContext.lockedDirection === 'backward'"
+              @click="rearStartDirection = 'forward'">向前（朝前行程）</button>
+            <button type="button"
+              :class="rearStartDirection === 'backward' ? 'primary' : 'secondary'"
+              :aria-pressed="rearStartDirection === 'backward'"
+              :disabled="busy || rearStartContext.lockedDirection === 'forward'"
+              @click="rearStartDirection = 'backward'">向后（朝后行程）</button>
+          </div>
+          <p class="rear-start-direction-hint" :class="{ 'is-warning': !!rearStartOverrideWarning }">
+            {{ rearStartOverrideWarning || (rearStartDirection !== rearStartContext.defaultDirection ? `已手动改向：启动后将${rearStartDirection === 'forward' ? '向前（朝前行程开关）' : '向后（朝后行程开关）'}` : rearStartContext.sourceHint) }}
+          </p>
+        </div>
         <div class="dialog-actions"><button class="secondary" @click="pending = null">取消</button><button :class="pending.kind === 'stop' ? 'danger' : 'primary'" :disabled="busy || !backend.healthy || (pending.kind === 'start' && !!controlBlockReason)" @click="executeCycleAction(pending)">{{ pending.kind === 'start' ? '确认启动' : '确认停止' }}</button></div>
       </section>
     </TouchDialog>

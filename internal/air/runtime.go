@@ -750,8 +750,12 @@ func (rt *AirRuntime) persistControllerEvents(events []ControllerEvent, hasWrita
 			errFind := rt.db.QueryRow(`SELECT id FROM air_alarms WHERE device = ? AND recovered_at IS NULL ORDER BY id DESC LIMIT 1`, tankName).Scan(&activeID)
 			hadActive := errFind == nil && activeID > 0
 			if ev.Fault && !hadActive {
-				_, _ = rt.db.Exec(`INSERT INTO air_alarms(recorded_at, device, message, level) VALUES(?, ?, '水位或已接入设备的反馈不可用，请检查采集状态。', 'warning')`,
-					nowISO, tankName)
+				msg := ev.Message
+				if msg == "" {
+					msg = "水位或已接入设备的反馈不可用，请检查采集状态。"
+				}
+				_, _ = rt.db.Exec(`INSERT INTO air_alarms(recorded_at, device, message, level) VALUES(?, ?, ?, 'warning')`,
+					nowISO, tankName, msg)
 			} else if !ev.Fault && hadActive {
 				_, _ = rt.db.Exec(`UPDATE air_alarms SET recovered_at = ? WHERE device = ? AND recovered_at IS NULL`, nowISO, tankName)
 			}

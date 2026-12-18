@@ -79,6 +79,10 @@ try {
   const { alarms } = await server.ssrLoadModule("/src/console/state.ts");
   const at = Date.now();
   globalThis.fetch = async () => new Response(JSON.stringify({items: [
+    {id: 8, kind: "device_recovered", recorded_at: new Date(at + 6000).toISOString(), data: {shed: "front", device: "front.valve", device_name: "电动球阀", task_id: "t1"}},
+    {id: 7, kind: "output_failure", recorded_at: new Date(at + 5000).toISOString(), data: {shed: "front", output: "front.valve", task_id: "t1", message: "高温棚电动球阀反馈持续不可用满 20 秒，自动控温暂停。"}},
+    {id: 6, kind: "device_recovered", recorded_at: new Date(at + 4000).toISOString(), data: {shed: "front", device: "front.sensors", device_name: "高温棚温湿度传感器", task_id: "t1"}},
+    {id: 5, kind: "sensor_loss", recorded_at: new Date(at + 3000).toISOString(), data: {shed: "front", task_id: "t1", message: "高温棚测点数据持续不完整达 60 秒，当前缺少有效湿度读数。"}},
     {id: 4, kind: "shutdown_output_executed", recorded_at: new Date(at + 2000).toISOString(), data: {shed: "front", output: "front.valve"}},
     {id: 3, kind: "shutdown_output_failed", recorded_at: new Date(at + 1000).toISOString(), data: {shed: "front", output: "front.valve"}},
     {id: 2, kind: "device_recovered", recorded_at: new Date(at).toISOString(), data: {device: "front.relay3"}},
@@ -88,8 +92,14 @@ try {
   assert.equal(alarms[0].shed, "front");
   assert.equal(alarms[0].device, "电动球阀");
   assert.equal(alarms[0].status, "已恢复");
-  assert.equal(alarms[1].shed, "system");
+  assert.equal(alarms[1].shed, "front");
+  assert.equal(alarms[1].device, "温湿度测点");
   assert.equal(alarms[1].status, "已恢复");
+  assert.equal(alarms[2].shed, "front");
+  assert.equal(alarms[2].device, "电动球阀");
+  assert.equal(alarms[2].status, "已恢复");
+  assert.equal(alarms[3].shed, "system");
+  assert.equal(alarms[3].status, "已恢复");
   assert.match(await renderToString(createSSRApp({render: () => h(AlarmsView)})), /系统 · 485继电器8路输入8路输出/);
   console.log("默认高温棚页显示 10 项设备，连接状态与输出开关独立。");
 } finally {

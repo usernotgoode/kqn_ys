@@ -46,13 +46,24 @@ CN_NUM = {
     10: "十",
 }
 NODE_RE = re.compile(r"^(dual|air)([0-9]{2})$")
+SITE_RE = re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
+RESERVED_SITES = {"server", "releases", "api", "i", "health"}
+
+
+def validate_site(site: str) -> str:
+    s = site.strip()
+    if not s:
+        return ""
+    if s in RESERVED_SITES or not SITE_RE.match(s):
+        raise SystemExit(f"无效项目目录名: {s}（须为 2-32 位小写字母开头，仅含字母/数字/-/_，且非保留名）")
+    return s
 
 
 def default_identity_for_node(node: str) -> tuple[str, str, str]:
     """根据节点名推导 (product_key, default_device_name, default_device_code)。"""
     m = NODE_RE.match(node)
     if not m:
-        raise SystemExit(f"无效节点名: {node}（示例：dual01~dual04、air01）")
+        raise SystemExit(f"无效节点名: {node}（示例：dual01~dual05、air01）")
     kind, num_s = m.group(1), m.group(2)
     num = int(num_s)
     if kind == "dual":
@@ -106,7 +117,9 @@ def build_product(
     device_name: str = "",
     device_code: str = "",
     public_url: str = "https://ota.ihmeng.cn",
+    site: str = "",
 ) -> None:
+    site = validate_site(site)
     cfg = PRODUCTS[key]
     if not skip_web:
         print(f"[前端构建] {cfg['name']} ({cfg['npm_pkg']})...", flush=True)
@@ -127,12 +140,16 @@ def build_product(
         if not device_code:
             device_code = def_code
         if public_url:
-            ota_manifest_url = f"{public_url.rstrip('/')}/releases/{node}/manifest.json"
+            if site:
+                ota_manifest_url = f"{public_url.rstrip('/')}/releases/{site}/{node}/manifest.json"
+            else:
+                ota_manifest_url = f"{public_url.rstrip('/')}/releases/{node}/manifest.json"
 
     go_exe = find_go_exe()
     bin_dir = ROOT / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    out_prefix = node if node else cfg["slug"]
+    logical_name = node if node else cfg["slug"]
+    out_prefix = f"{site}-{logical_name}" if site else logical_name
 
     for goos, goarch in targets:
         ext = ".exe" if goos == "windows" else ""
@@ -174,6 +191,7 @@ def build_product(
             meta_path = bin_dir / f"{out_name}.meta.json"
             meta_payload = {
                 "product": cfg["slug"],
+                "site": site,
                 "node": node or cfg["slug"],
                 "cn_name": cfg["name"],
                 "arch": goarch,
@@ -184,7 +202,7 @@ def build_product(
                 "sha256": digest,
                 "raw_bytes": out_path.stat().st_size,
                 "gz_bytes": gz_size,
-                "versioned_gz_name": f"{out_prefix}-{version}-{goos}-{goarch}.gz",
+                "versioned_gz_name": f"{logical_name}-{version}-{goos}-{goarch}.gz",
                 "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             }
             meta_path.write_text(json.dumps(meta_payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -198,7 +216,8 @@ def main() -> None:
     parser.add_argument("--product", choices=["air", "dual", "all"], default="all")
     parser.add_argument("--target", choices=["linux-arm64", "linux-amd64", "windows-amd64", "all"], default="all")
     parser.add_argument("--version", default="0.2.0")
-    parser.add_argument("--node", default="", help="可选节点名（如 dual01~dual04、air01），自动注入对应默认设备名称、编码与更新源")
+    parser.add_argument("--node", default="", help="可选节点名（如 dual01~dual05、air01），自动注入对应默认设备名称、编码与更新源")
+    parser.add_argument("--site", default="", help="可选项目/场站目录名（如 huyi01），注入对应 /releases/<site>/<node>/manifest.json")
     parser.add_argument("--device-name", default="", help="可选覆盖内置默认顶部栏/设备名称（如 二号养生棚）")
     parser.add_argument("--device-code", default="", help="可选覆盖内置默认设备编码（如 curing-002）")
     parser.add_argument("--public-url", default="https://ota.ihmeng.cn", help="节点默认绑定的公网 OTA 基础地址")
@@ -226,12 +245,13 @@ def main() -> None:
             args.device_name,
             args.device_code,
             args.public_url,
+            args.site,
         )
         return
 
     prods = ["air", "dual"] if args.product == "all" else [args.product]
     for k in prods:
-        build_product(k, targets, args.skip_web, args.version, "", args.device_name, args.device_code, args.public_url)
+        build_product(k, targets, args.skip_web, args.version, "", args.device_name, args.device_code, args.public_url, args.site)
 
 
 if __name__ == "__main__":

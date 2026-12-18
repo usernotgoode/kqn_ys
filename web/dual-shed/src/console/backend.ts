@@ -216,6 +216,7 @@ export async function refreshStatus(sinceSeq?: number, signal?: AbortSignal) {
         started: remote.task ? Date.parse(remote.task.started_at) : 0,
         motionPhase: remote.motion_phase ?? null,
         motionDetail: remote.motion_detail ?? null,
+        trackMemory: remote.track_memory ?? null,
         fault: remote.fault ?? null,
         faultMessage: remote.fault_message ?? remote.last_task_summary?.fault_message ?? null,
         lastTaskSummary: remote.last_task_summary ?? null,
@@ -344,12 +345,13 @@ export async function saveEquipmentConfiguration(draft: ConfigRow[], base: numbe
 }
 export async function refreshAlarms() {
   const events = (await api("events?limit=1000")).items.reverse();
-  type TrackedAlarm = (typeof alarms)[number] & { shutdownOutput?: string; sensorTask?: string };
+  type TrackedAlarm = (typeof alarms)[number] & { shutdownOutput?: string; sensorTask?: string; outputId?: string; taskId?: string };
   const items: TrackedAlarm[] = [];
   for (const event of events) {
     if (["sensor_loss", "output_failure", "shutdown_output_failed"].includes(event.kind)) {
-      const outId = event.kind === "shutdown_output_failed" ? String(event.data.output || "") : "";
-      const outDev = outId ? devices.find(d => d.id === outId) : undefined;
+      const outId = ["output_failure", "shutdown_output_failed"].includes(event.kind) ? String(event.data.output || "") : "";
+      const mappedOutId = outId === "rear.frequency1" ? "rear.vfd1" : outId === "rear.frequency2" ? "rear.vfd2" : outId;
+      const outDev = mappedOutId ? devices.find(d => d.id === mappedOutId) : undefined;
       items.push({
         id: String(event.id),
         at: Date.parse(event.recorded_at),
@@ -358,9 +360,10 @@ export async function refreshAlarms() {
         level: "严重",
         text: event.kind === "sensor_loss" ? (event.data.message || "温湿度测点数据不完整，请检查采集状态。") : event.kind === "shutdown_output_failed" ? "设备关闭失败，请检查设备" : (event.data.message || "设备输出失败，请检查设备"),
         ...(event.kind === "sensor_loss" && event.data.task_id ? { sensorTask: event.data.task_id } : {}),
+        ...(event.kind === "output_failure" && mappedOutId && event.data.task_id ? { outputId: mappedOutId, taskId: event.data.task_id } : {}),
         status: event.acknowledged_at ? "已确认" : "未确认",
         ended: null,
-        ...(outId ? { shutdownOutput: outId } : {}),
+        ...(event.kind === "shutdown_output_failed" && outId ? { shutdownOutput: outId } : {}),
       });
     }
     if (event.kind === "shutdown_output_executed" && event.data.output) {
@@ -376,12 +379,25 @@ export async function refreshAlarms() {
     }
     const rawId = String(event.data.device || "");
     if (event.kind === "device_recovered" && rawId === "front.sensors" && event.data.task_id) {
-      const alarm = items.find(a => a.shed === event.data.shed && a.sensorTask === event.data.task_id && !a.ended);
-      if (alarm) {
-        alarm.status = "已恢复";
-        alarm.ended = Date.parse(event.recorded_at);
+      for (let i = items.length - 1; i >= 0; i--) {
+        const a = items[i]!;
+        if (a.shed === event.data.shed && a.sensorTask === event.data.task_id && !a.ended) {
+          a.status = "已恢复";
+          a.ended = Date.parse(event.recorded_at);
+          break;
+        }
       }
       continue;
+    }
+    if (event.kind === "device_recovered" && rawId && event.data.task_id) {
+      for (let i = items.length - 1; i >= 0; i--) {
+        const a = items[i]!;
+        if (a.shed === event.data.shed && a.outputId === rawId && a.taskId === event.data.task_id && !a.ended) {
+          a.status = "已恢复";
+          a.ended = Date.parse(event.recorded_at);
+          break;
+        }
+      }
     }
     const d = devices.find(d => d.id === rawId);
     const isRelay = d?.kind === "relay" || isRelayId(rawId);

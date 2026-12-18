@@ -40,6 +40,7 @@ type RearMotionParams struct {
 	DwellSeconds     float64  `json:"dwell_seconds"`
 	MaxTravelSeconds *float64 `json:"max_travel_seconds,omitempty"`
 	BallValveOpen    bool     `json:"ball_valve_open,omitempty"`
+	InitialDirection string   `json:"initial_direction,omitempty"`
 }
 
 type RearRecipe struct {
@@ -100,6 +101,13 @@ type MotionDetail struct {
 	DwellRemaining   float64  `json:"dwell_remaining"`
 }
 
+type RearTrackMemory struct {
+	LastDirection string `json:"last_direction,omitempty"` // "backward" (+Hz) | "forward" (-Hz)
+	NextDirection string `json:"next_direction,omitempty"` // "backward" | "forward"
+	Zone          string `json:"zone,omitempty"`           // "front_overtravel" | "between" | "rear_overtravel" | "unknown"
+	UpdatedAt     string `json:"updated_at,omitempty"`
+}
+
 type ShedState struct {
 	BeamID           *string                     `json:"beam_id"`
 	EnteredAt        *string                     `json:"entered_at"`
@@ -109,6 +117,7 @@ type ShedState struct {
 	ManualFrequency  *float64                    `json:"manual_frequency,omitempty"`
 	MotionPhase      *string                     `json:"motion_phase,omitempty"`
 	MotionDetail     *MotionDetail               `json:"motion_detail,omitempty"`
+	TrackMemory      *RearTrackMemory            `json:"track_memory,omitempty"`
 	Cycles           map[string]ManualCycleState `json:"cycles,omitempty"`
 	Shutdown         map[string]string           `json:"shutdown"`
 	Recovery         *string                     `json:"recovery"`
@@ -188,6 +197,9 @@ func ValidateRearRecipe(raw map[string]any) (*RearRecipe, float64, error) {
 	}
 	if rec.Motion.MaxTravelSeconds != nil && (*rec.Motion.MaxTravelSeconds < 5 || *rec.Motion.MaxTravelSeconds > 7200) {
 		return nil, 0, errors.New("单程超时保护须在 5–7200 秒之间。")
+	}
+	if rec.Motion.InitialDirection != "" && rec.Motion.InitialDirection != "backward" && rec.Motion.InitialDirection != "forward" {
+		return nil, 0, errors.New("初始行走方向参数无效。")
 	}
 	return &rec, rec.Stages[0].DurationSeconds, nil
 }
@@ -441,11 +453,49 @@ type RearMotionEngine struct {
 	travelStartedAt   float64
 }
 
-func NewRearMotionEngine(params RearMotionParams, frontTriggered, rearTriggered bool, mono float64) *RearMotionEngine {
-	dir := 1
-	if rearTriggered {
-		dir = -1
+func rearDirString(dir int) string {
+	if dir < 0 {
+		return "forward"
 	}
+	return "backward"
+}
+
+// ResolveRearInitialDirection 综合实时限位、显式选择方向与上次方向/越位区记录决定起步方向（+1 向后 / -1 向前）。
+func ResolveRearInitialDirection(requested string, frontTriggered, rearTriggered bool, memory *RearTrackMemory) int {
+	if rearTriggered && !frontTriggered {
+		return -1
+	}
+	if frontTriggered && !rearTriggered {
+		return 1
+	}
+	if requested == "forward" {
+		return -1
+	}
+	if requested == "backward" {
+		return 1
+	}
+	if memory != nil {
+		if memory.NextDirection == "forward" {
+			return -1
+		}
+		if memory.NextDirection == "backward" {
+			return 1
+		}
+		if memory.Zone == "rear_overtravel" {
+			return -1
+		}
+		if memory.Zone == "front_overtravel" {
+			return 1
+		}
+		if memory.LastDirection == "forward" {
+			return -1
+		}
+	}
+	return 1
+}
+
+func NewRearMotionEngine(params RearMotionParams, frontTriggered, rearTriggered bool, memory *RearTrackMemory, mono float64) *RearMotionEngine {
+	dir := ResolveRearInitialDirection(params.InitialDirection, frontTriggered, rearTriggered, memory)
 	eng := &RearMotionEngine{
 		direction: dir,
 		params:    params,

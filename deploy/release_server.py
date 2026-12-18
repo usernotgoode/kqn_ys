@@ -26,8 +26,10 @@ ROOT = SCRIPT_DIR.parent
 BIN_DIR = ROOT / "bin"
 
 KEY_SALT = "ihmeng-install-v1"
-DEFAULT_TARGETS = ("dual01", "dual02", "dual03", "dual04", "air01")
+DEFAULT_TARGETS = ("dual01", "dual02", "dual03", "dual04", "dual05", "air01")
 TARGET_RE = re.compile(r"^(dual|air)([0-9]{2})$")
+SITE_RE = re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
+RESERVED_SITES = {"server", "releases", "api", "i", "health"}
 SAFE_GZ_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*\.gz$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -124,11 +126,44 @@ def read_local_bin_manifest(target: str, base_url: str, default_version: str) ->
     }
 
 
-def read_releases_dir_manifest(releases_dir: Path, target: str, base_url: str) -> dict | None:
+def resolve_site_dir(releases_dir: Path | None, site: str = "") -> Path | None:
+    if not site:
+        return releases_dir
+    if releases_dir is None or site in RESERVED_SITES or not SITE_RE.match(site):
+        return None
+    ota_root = releases_dir.parent.resolve()
+    cand = (ota_root / site).resolve()
+    if cand.parent == ota_root and cand.is_dir():
+        return cand
+    rel_root = releases_dir.resolve()
+    cand2 = (rel_root / site).resolve()
+    if cand2.parent == rel_root and cand2.is_dir():
+        return cand2
+    return None
+
+
+def discover_sites(releases_dir: Path | None) -> list[str]:
+    if releases_dir is None:
+        return []
+    found: list[str] = []
+    ota_root = releases_dir.parent.resolve()
+    if ota_root.is_dir():
+        for d in sorted(ota_root.iterdir()):
+            if not d.is_dir() or d.name.startswith(".") or d.name in RESERVED_SITES or not SITE_RE.match(d.name):
+                continue
+            if any(sub.is_dir() and TARGET_RE.match(sub.name) for sub in d.iterdir()):
+                found.append(d.name)
+    return found
+
+
+def read_releases_dir_manifest(releases_dir: Path, target: str, base_url: str, site: str = "") -> dict | None:
     slug = target_to_product_slug(target)
     if not slug:
         return None
-    manifest_path = releases_dir / target / "manifest.json"
+    site_dir = resolve_site_dir(releases_dir, site)
+    if site_dir is None:
+        return None
+    manifest_path = site_dir / target / "manifest.json"
     if not manifest_path.is_file():
         return None
     try:
@@ -137,13 +172,16 @@ def read_releases_dir_manifest(releases_dir: Path, target: str, base_url: str) -
         return None
     if not isinstance(data, dict) or not data.get("version") or not data.get("sha256"):
         return None
+    url_prefix = f"releases/{site}/{target}" if site else f"releases/{target}"
     fname = str(data.get("filename") or "").strip()
     if fname:
-        data["download_url"] = f"{base_url.rstrip('/')}/releases/{target}/{fname}"
+        data["download_url"] = f"{base_url.rstrip('/')}/{url_prefix}/{fname}"
     elif data.get("download_url") and base_url:
         dl = str(data["download_url"]).strip()
         if dl.startswith("/"):
             data["download_url"] = f"{base_url.rstrip('/')}{dl}"
+    if site:
+        data.setdefault("site", site)
     data.setdefault("target", target)
     data.setdefault("product", slug)
     data.setdefault("arch", "arm64")
@@ -155,18 +193,21 @@ def render_install_script(
     base_url: str,
     preset_target: str = "",
     fallback_key_hash: str = "",
+    preset_site: str = "",
 ) -> bytes:
     script_text = script_path.read_text(encoding="utf-8").replace("\r\n", "\n")
     script_text = script_text.replace("__IHMENG_BASE_URL__", base_url.rstrip("/"))
+    script_text = script_text.replace("__IHMENG_SITE__", preset_site, 1)
     script_text = script_text.replace("__IHMENG_TARGET__", preset_target, 1)
     script_text = script_text.replace("__IHMENG_KEY_HASH__", fallback_key_hash)
     return script_text.encode("utf-8")
 
 
-def list_known_targets(releases_dir: Path | None) -> list[str]:
+def list_known_targets(releases_dir: Path | None, site: str = "") -> list[str]:
     found = list(DEFAULT_TARGETS)
-    if releases_dir and releases_dir.is_dir():
-        for d in sorted(releases_dir.iterdir()):
+    site_dir = resolve_site_dir(releases_dir, site)
+    if site_dir and site_dir.is_dir():
+        for d in sorted(site_dir.iterdir()):
             if d.is_dir() and TARGET_RE.match(d.name) and d.name not in found:
                 found.append(d.name)
     return found
@@ -251,22 +292,29 @@ def make_handler(
             with lock:
                 fail_records.pop(ip, None)
 
-        def _get_manifest(self, target: str) -> dict | None:
+        def _get_manifest(self, target: str, site: str = "") -> dict | None:
             base = self._base_url()
             if releases_dir is not None:
-                return read_releases_dir_manifest(releases_dir, target, base)
+                return read_releases_dir_manifest(releases_dir, target, base, site=site)
+            if site:
+                return None
             return read_local_bin_manifest(target, base, default_version)
 
-        def _resolve_gz_path(self, target: str, fname: str) -> Path | None:
+        def _resolve_gz_path(self, target: str, fname: str, site: str = "") -> Path | None:
             slug = target_to_product_slug(target)
             if not slug or not SAFE_GZ_RE.match(fname):
                 return None
             if releases_dir is not None:
-                candidate = (releases_dir / target / fname).resolve()
-                expected_parent = (releases_dir / target).resolve()
+                site_dir = resolve_site_dir(releases_dir, site)
+                if site_dir is None:
+                    return None
+                candidate = (site_dir / target / fname).resolve()
+                expected_parent = (site_dir / target).resolve()
                 if candidate.parent != expected_parent or not candidate.is_file():
                     return None
                 return candidate
+            if site:
+                return None
             if fname.startswith(f"{slug}-") and fname.endswith("-linux-arm64.gz"):
                 local_gz = BIN_DIR / f"{slug}-linux-arm64.gz"
                 return local_gz if local_gz.is_file() else None
@@ -278,11 +326,24 @@ def make_handler(
             for t in targets:
                 m = self._get_manifest(t)
                 versions[t] = m["version"] if m else None
-            return {
+            payload: dict = {
                 "ok": True,
                 "mode": "releases-dir" if releases_dir is not None else "local-bin",
                 "targets": versions,
             }
+            sites = discover_sites(releases_dir)
+            if sites:
+                site_map: dict[str, dict[str, str | None]] = {}
+                for s in sites:
+                    s_targets = list_known_targets(releases_dir, site=s)
+                    s_vers: dict[str, str | None] = {}
+                    for t in s_targets:
+                        m = self._get_manifest(t, site=s)
+                        if m:
+                            s_vers[t] = m["version"]
+                    site_map[s] = s_vers
+                payload["sites"] = site_map
+            return payload
 
         def do_POST(self) -> None:
             path = self.path.split("?", 1)[0]
@@ -345,21 +406,40 @@ def make_handler(
                     raw = render_install_script(script_path, self._base_url(), alias, fallback_key_hash="")
                     self._send_bytes(200, "text/x-shellscript; charset=utf-8", raw, head_only=head_only)
                     return
+                if resolve_site_dir(releases_dir, parts[1]) is not None:
+                    raw = render_install_script(script_path, self._base_url(), "", fallback_key_hash="", preset_site=parts[1])
+                    self._send_bytes(200, "text/x-shellscript; charset=utf-8", raw, head_only=head_only)
+                    return
 
-            # 2. 节点独立发布目录：/releases/<target>/manifest.json 与 /releases/<target>/<file>.gz
-            if len(parts) == 3 and parts[0] == "releases":
-                target = {"dual-shed": "dual01", "air-energy": "air01"}.get(parts[1], parts[1])
-                fname = parts[2]
-                if TARGET_RE.match(target):
+            if len(parts) == 3 and parts[0] == "i":
+                site = parts[1]
+                alias = {"dual": "dual01", "air": "air01"}.get(parts[2], parts[2])
+                if resolve_site_dir(releases_dir, site) is not None and TARGET_RE.match(alias):
+                    raw = render_install_script(script_path, self._base_url(), alias, fallback_key_hash="", preset_site=site)
+                    self._send_bytes(200, "text/x-shellscript; charset=utf-8", raw, head_only=head_only)
+                    return
+
+            # 2. 节点独立发布目录：/releases/<target>/... 与项目目录 /releases/<site>/<target>/...
+            if parts and parts[0] == "releases" and len(parts) in (3, 4):
+                if len(parts) == 3:
+                    site = ""
+                    target = {"dual-shed": "dual01", "air-energy": "air01"}.get(parts[1], parts[1])
+                    fname = parts[2]
+                else:
+                    site = parts[1]
+                    target = {"dual-shed": "dual01", "air-energy": "air01"}.get(parts[2], parts[2])
+                    fname = parts[3]
+                if (not site or resolve_site_dir(releases_dir, site) is not None) and TARGET_RE.match(target):
                     if fname == "manifest.json":
-                        manifest = self._get_manifest(target)
+                        manifest = self._get_manifest(target, site=site)
                         if not manifest:
-                            self._send_json(404, {"error": f"{target} 尚未发布版本"}, head_only=head_only)
+                            label = f"{site}/{target}" if site else target
+                            self._send_json(404, {"error": f"{label} 尚未发布版本"}, head_only=head_only)
                             return
                         self._send_json(200, manifest, head_only=head_only)
                         return
 
-                    gz_path = self._resolve_gz_path(target, fname)
+                    gz_path = self._resolve_gz_path(target, fname, site=site)
                     if gz_path is not None:
                         size = gz_path.stat().st_size
                         self.send_response(200)

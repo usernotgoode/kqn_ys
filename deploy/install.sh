@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 # 艾环梦控制系统 Linux 控制屏一键在线安装脚本（按目标节点独立安装版）
-# 支持按节点安装：dual01~dual04（双棚养生系统）与 air01（空气能控制系统）
+# 支持按节点安装：dual01~dual05（双棚养生系统）与 air01（空气能控制系统），并支持按项目目录（如 huyi01）隔离
 # 单屏独占时双棚默认 8080、空气能默认 8082；同机安装多个节点时自动错开端口并隔离数据目录
 # 纯 Go 单文件 + 原生 systemd 守护 + 单系统原生 --app 桌面快捷方式与开机自启
 set -euo pipefail
 
 BASE_URL="${IHMENG_BASE_URL:-__IHMENG_BASE_URL__}"
+PRESET_SITE="${IHMENG_SITE:-__IHMENG_SITE__}"
 PRESET_TARGET="${IHMENG_TARGET:-__IHMENG_TARGET__}"
+SITE_SLUG=""
+case "$PRESET_SITE" in
+  ""|"__IHMENG_"*"SITE__") SITE_SLUG="" ;;
+  *) SITE_SLUG="$PRESET_SITE" ;;
+esac
 KEY_SALT="ihmeng-install-v1"
 FALLBACK_KEY_HASH="__IHMENG_KEY_HASH__"
 INSTALL_TOKEN=""
@@ -23,7 +29,7 @@ trap cleanup EXIT
 
 echo "========================================================"
 echo "  艾环梦控制系统 · 一键原生安装"
-echo "  安装源: ${BASE_URL}"
+echo "  安装源: ${BASE_URL}${SITE_SLUG:+ (项目: ${SITE_SLUG})}"
 echo "========================================================"
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -135,20 +141,28 @@ case "$PRESET_TARGET" in
   ""|"__IHMENG_"*"TARGET__")
     echo ""
     echo "请选择本屏要安装的控制系统节点："
-    echo "  1) dual01 - 双棚养生系统 1号"
-    echo "  2) dual02 - 双棚养生系统 2号"
-    echo "  3) dual03 - 双棚养生系统 3号"
-    echo "  4) dual04 - 双棚养生系统 4号"
-    echo "  5) air01  - 空气能控制系统"
+    echo "  1) dual01 - 双棚养生系统 1号（一号养生棚）"
+    echo "  2) dual02 - 双棚养生系统 2号（二号养生棚）"
+    echo "  3) dual03 - 双棚养生系统 3号（三号养生棚）"
+    echo "  4) dual04 - 双棚养生系统 4号（四号养生棚）"
+    echo "  5) dual05 - 双棚养生系统 5号（五号养生棚）"
+    echo "  6) air01  - 空气能控制系统"
     while true; do
-      read -r -p "请输入编号 [1-5] 或节点名（如 dual01/air01）: " CHOICE < /dev/tty
+      read -r -p "请输入编号 [1-6] 或节点名（如 dual01~dual05 / air01）: " CHOICE < /dev/tty
       case "$CHOICE" in
         1|dual01|dual) TARGET="dual01"; break ;;
         2|dual02)      TARGET="dual02"; break ;;
         3|dual03)      TARGET="dual03"; break ;;
         4|dual04)      TARGET="dual04"; break ;;
-        5|air01|air)   TARGET="air01"; break ;;
-        *) echo "[提示] 请输入 1~5 或有效节点名（dual01~dual04、air01）。" ;;
+        5|dual05)      TARGET="dual05"; break ;;
+        6|air01|air)   TARGET="air01"; break ;;
+        *)
+          if [[ "$CHOICE" =~ ^(dual|air)[0-9]{2}$ ]]; then
+            TARGET="$CHOICE"
+            break
+          fi
+          echo "[提示] 请输入 1~6 或有效节点名（dual01~dual05、air01）。"
+          ;;
       esac
     done
     ;;
@@ -165,6 +179,12 @@ if [[ "$TARGET" =~ ^dual([0-9]{2})$ ]]; then
     2) SHED_CN="二号养生棚" ;;
     3) SHED_CN="三号养生棚" ;;
     4) SHED_CN="四号养生棚" ;;
+    5) SHED_CN="五号养生棚" ;;
+    6) SHED_CN="六号养生棚" ;;
+    7) SHED_CN="七号养生棚" ;;
+    8) SHED_CN="八号养生棚" ;;
+    9) SHED_CN="九号养生棚" ;;
+    10) SHED_CN="十号养生棚" ;;
     *) SHED_CN="${NUM_INT}号养生棚" ;;
   esac
   SLUG="dual-shed"
@@ -197,7 +217,11 @@ fi
 
 ROOT="/opt/ihmeng/${TARGET}"
 SVC="ihmeng-${TARGET}.service"
-MANIFEST_URL="${BASE_URL%/}/releases/${TARGET}/manifest.json"
+if [ -n "$SITE_SLUG" ]; then
+  MANIFEST_URL="${BASE_URL%/}/releases/${SITE_SLUG}/${TARGET}/manifest.json"
+else
+  MANIFEST_URL="${BASE_URL%/}/releases/${TARGET}/manifest.json"
+fi
 
 # ----------------------------------------------------------------------
 # 3. 端口自动分配（独立屏始终使用默认端口 8080/8082；同机多实例自动顺延防冲突）
