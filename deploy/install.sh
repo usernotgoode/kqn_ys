@@ -625,6 +625,216 @@ else
   echo "[提示] 未识别到标准桌面用户，跳过桌面快捷方式配置（后台 systemd 服务已正常运行）。"
 fi
 
+# ----------------------------------------------------------------------
+# 7. 配置远程运维反向隧道（frpc WSS 443）+ 4G 保活看门狗 + 1GB物联卡省流加固
+# ----------------------------------------------------------------------
+TUNNEL_SUMMARY="未启用"
+if [ "${IHMENG_SKIP_TUNNEL:-0}" != "1" ] && [ -n "$INSTALL_TOKEN" ]; then
+  echo ""
+  echo "--------------------------------------------------------"
+  echo "[远程] 配置无人值守远程调试隧道与 4G 保活看门狗"
+  echo "--------------------------------------------------------"
+  TUNNEL_LINES="$(python3 - "$BASE_URL" "$TARGET" "$SITE_SLUG" "$ARCH_SLUG" "$INSTALL_TOKEN" <<'PY' || true
+import json, sys, urllib.parse, urllib.request
+
+base, target, site, arch, token = sys.argv[1:6]
+qs = urllib.parse.urlencode({"target": target, "site": site, "arch": arch})
+url = f"{base.rstrip('/')}/api/tunnel-config?{qs}"
+req = urllib.request.Request(url, headers={"X-Install-Token": token, "Cache-Control": "no-cache"}, method="GET")
+try:
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+except Exception:
+    sys.exit(0)
+if not data.get("enabled"):
+    sys.exit(0)
+for k in ("server_addr", "server_port", "protocol", "token", "proxy_prefix", "ssh_remote_port", "web_remote_port", "frpc_url", "frpc_sha256"):
+    print(data.get(k, ""))
+PY
+)"
+  if [ -n "$TUNNEL_LINES" ]; then
+    FRP_SERVER_ADDR="$(printf '%s\n' "$TUNNEL_LINES" | sed -n '1p')"
+    FRP_SERVER_PORT="$(printf '%s\n' "$TUNNEL_LINES" | sed -n '2p')"
+    FRP_PROTOCOL="$(printf '%s\n' "$TUNNEL_LINES" | sed -n '3p')"
+    FRP_AUTH_TOKEN="$(printf '%s\n' "$TUNNEL_LINES" | sed -n '4p')"
+    FRP_PREFIX="$(printf '%s\n' "$TUNNEL_LINES" | sed -n '5p')"
+    FRP_SSH_RPORT="$(printf '%s\n' "$TUNNEL_LINES" | sed -n '6p')"
+    FRP_WEB_RPORT="$(printf '%s\n' "$TUNNEL_LINES" | sed -n '7p')"
+    FRPC_URL="$(printf '%s\n' "$TUNNEL_LINES" | sed -n '8p')"
+    FRPC_SHA="$(printf '%s\n' "$TUNNEL_LINES" | sed -n '9p')"
+
+    FRP_ROOT="/opt/ihmeng/frp"
+    install -d -m 755 "$FRP_ROOT"
+    install -d -m 700 "${FRP_ROOT}/conf.d"
+
+    CUR_FRPC_SHA=""
+    if [ -x "${FRP_ROOT}/frpc" ]; then
+      CUR_FRPC_SHA="$(sha256sum "${FRP_ROOT}/frpc" 2>/dev/null | awk '{print tolower($1)}' || true)"
+    fi
+    if [ "$CUR_FRPC_SHA" != "$FRPC_SHA" ]; then
+      echo "[远程] 下载并校验 frpc 客户端 (${FRPC_URL})..."
+      python3 - "$FRPC_URL" "${FRP_ROOT}/frpc.tmp" "$FRPC_SHA" <<'PY'
+import gzip, hashlib, os, sys, urllib.request
+
+dl_url, tmp_path, expected_sha = sys.argv[1:4]
+req = urllib.request.Request(dl_url, method="GET")
+with urllib.request.urlopen(req, timeout=180) as resp:
+    raw = resp.read()
+data = gzip.decompress(raw) if len(raw) >= 2 and raw[0] == 0x1F and raw[1] == 0x8B else raw
+got_sha = hashlib.sha256(data).hexdigest()
+if got_sha != expected_sha.lower():
+    raise SystemExit(f"frpc SHA-256 校验失败: got={got_sha} expected={expected_sha}")
+with open(tmp_path, "wb") as f:
+    f.write(data)
+os.chmod(tmp_path, 0o755)
+print(f"[远程] frpc 校验通过（下载 {len(raw)/1048576:.2f} MB -> 解压 {len(data)/1048576:.2f} MB）")
+PY
+      mv -f "${FRP_ROOT}/frpc.tmp" "${FRP_ROOT}/frpc"
+    else
+      echo "[远程] frpc 已是最新（SHA-256 一致），跳过重复下载。"
+    fi
+
+    cat > "${FRP_ROOT}/frpc.toml" <<FRPEOF
+serverAddr = "${FRP_SERVER_ADDR}"
+serverPort = ${FRP_SERVER_PORT}
+loginFailExit = false
+
+auth.method = "token"
+auth.token = "${FRP_AUTH_TOKEN}"
+
+transport.protocol = "${FRP_PROTOCOL}"
+transport.tcpMux = true
+transport.tls.enable = false
+transport.heartbeatInterval = 45
+transport.heartbeatTimeout = 135
+
+log.to = "/var/log/ihmeng-tunnel.log"
+log.level = "info"
+log.maxDays = 7
+
+includes = ["${FRP_ROOT}/conf.d/*.toml"]
+FRPEOF
+    chmod 600 "${FRP_ROOT}/frpc.toml"
+
+    cat > "${FRP_ROOT}/conf.d/${FRP_PREFIX}.toml" <<PROXYEOF
+[[proxies]]
+name = "${FRP_PREFIX}-ssh"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 22
+remotePort = ${FRP_SSH_RPORT}
+
+[[proxies]]
+name = "${FRP_PREFIX}-web"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = ${PORT}
+remotePort = ${FRP_WEB_RPORT}
+PROXYEOF
+    chmod 600 "${FRP_ROOT}/conf.d/${FRP_PREFIX}.toml"
+
+    cat > /etc/systemd/system/ihmeng-tunnel.service <<'TUNEOF'
+[Unit]
+Description=Ihmeng Remote Debug Tunnel (frpc WSS)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/ihmeng/frp/frpc -c /opt/ihmeng/frp/frpc.toml
+Restart=always
+RestartSec=5
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+TUNEOF
+
+    # 4G 网络假死保活看门狗（每 5 分钟探测一次，连续 2 次失败=10分钟才触发网卡恢复，绝不重启业务）
+    cat > "${FRP_ROOT}/netguard.sh" <<NETEOF
+#!/usr/bin/env bash
+set -u
+PROBE_URL="${BASE_URL%/}/health"
+FAIL_FILE="/run/ihmeng-netguard.fails"
+
+if python3 -c "import urllib.request, sys; r = urllib.request.urlopen(sys.argv[1], timeout=8); sys.exit(0 if r.status == 200 else 1)" "\$PROBE_URL" >/dev/null 2>&1; then
+  rm -f "\$FAIL_FILE"
+  if ! systemctl is-active --quiet ihmeng-tunnel.service; then
+    systemctl restart ihmeng-tunnel.service || true
+  fi
+  exit 0
+fi
+
+FAILS=0
+[ -f "\$FAIL_FILE" ] && FAILS="\$(cat "\$FAIL_FILE" 2>/dev/null || echo 0)"
+FAILS=\$((FAILS + 1))
+echo "\$FAILS" > "\$FAIL_FILE"
+logger -t ihmeng-netguard "公网探测失败（连续第 \${FAILS} 次）: \${PROBE_URL}"
+
+if [ "\$FAILS" -ge 2 ]; then
+  logger -t ihmeng-netguard "连续探测失败达到阈值，尝试恢复网络连接与远程隧道..."
+  echo "0" > "\$FAIL_FILE"
+  if systemctl is-active --quiet ModemManager.service 2>/dev/null; then
+    systemctl restart ModemManager.service || true
+    sleep 3
+  fi
+  if systemctl is-active --quiet NetworkManager.service 2>/dev/null; then
+    systemctl restart NetworkManager.service || true
+    sleep 5
+  fi
+  systemctl restart ihmeng-tunnel.service || true
+fi
+exit 0
+NETEOF
+    chmod 755 "${FRP_ROOT}/netguard.sh"
+
+    cat > /etc/systemd/system/ihmeng-netguard.service <<'NGSEOF'
+[Unit]
+Description=Ihmeng 4G Network Keepalive Guard
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/ihmeng/frp/netguard.sh
+NGSEOF
+
+    cat > /etc/systemd/system/ihmeng-netguard.timer <<'NGTEOF'
+[Unit]
+Description=Run Ihmeng 4G Network Keepalive Guard every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Unit=ihmeng-netguard.service
+
+[Install]
+WantedBy=timers.target
+NGTEOF
+
+    # 关闭 Ubuntu 后台静默更新，防止 1 GB/月物联卡被系统自动更新偷跑流量
+    for APT_UNIT in apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service; do
+      if systemctl list-unit-files "$APT_UNIT" --no-legend 2>/dev/null | grep -q "$APT_UNIT"; then
+        systemctl disable --now "$APT_UNIT" >/dev/null 2>&1 || true
+      fi
+    done
+
+    systemctl daemon-reload
+    systemctl enable ihmeng-tunnel.service ihmeng-netguard.timer >/dev/null 2>&1
+    systemctl restart ihmeng-tunnel.service
+    systemctl restart ihmeng-netguard.timer
+    sleep 1
+    if systemctl is-active --quiet ihmeng-tunnel.service; then
+      TUNNEL_SUMMARY="已启用 (${FRP_PREFIX}: 119 内部 SSH=${FRP_SSH_RPORT} / Web=${FRP_WEB_RPORT})"
+      echo "[远程] 远程隧道已启动: ${TUNNEL_SUMMARY}（45秒省流心跳 + 5分钟网络看门狗 + 已禁用系统后台apt更新）"
+    else
+      TUNNEL_SUMMARY="启动异常（请查 journalctl -u ihmeng-tunnel）"
+      echo "[告警] ihmeng-tunnel.service 启动异常，不影响业务服务运行。" >&2
+    fi
+  else
+    echo "[远程] 当前发布服未启用远程隧道下发，跳过隧道配置。"
+  fi
+fi
+
 echo ""
 echo "========================================================"
 echo "  ${DISPLAY_NAME} (${TARGET}) 安装完成！"
@@ -632,4 +842,5 @@ echo "  - 节点目录: ${ROOT}（独立数据目录: ${ROOT}/data）"
 echo "  - 本地访问地址: http://127.0.0.1:${PORT} (systemd: ${SVC})"
 echo "  - 桌面快捷方式: ${DISPLAY_NAME}"
 echo "  - 云端更新清单: ${MANIFEST_URL}"
+echo "  - 远程调试隧道: ${TUNNEL_SUMMARY}"
 echo "========================================================"

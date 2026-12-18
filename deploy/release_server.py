@@ -20,6 +20,8 @@ import shutil
 import socket
 import threading
 import time
+from urllib.parse import parse_qs, urlparse
+import zlib
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 ROOT = SCRIPT_DIR.parent
@@ -29,8 +31,9 @@ KEY_SALT = "ihmeng-install-v1"
 DEFAULT_TARGETS = ("dual01", "dual02", "dual03", "dual04", "dual05", "air01")
 TARGET_RE = re.compile(r"^(dual|air)([0-9]{2})$")
 SITE_RE = re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
-RESERVED_SITES = {"server", "releases", "api", "i", "health"}
+RESERVED_SITES = {"server", "releases", "api", "i", "health", "tools"}
 SAFE_GZ_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*\.gz$")
+SAFE_TOOL_RE = re.compile(r"^frpc-linux-(arm64|amd64)\.gz$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 # 密钥校验防爆破限流：单 IP 5 分钟内最多允许 10 次失败
@@ -43,6 +46,26 @@ def target_to_product_slug(target: str) -> str | None:
     if not m:
         return None
     return "dual-shed" if m.group(1) == "dual" else "air-energy"
+
+
+def compute_tunnel_ports(target: str, site: str = "") -> tuple[int, int] | None:
+    """为各节点确定性分配 119 内部 127.0.0.1 映射端口 (ssh_port, web_port)，范围 10100~19899。"""
+    m = TARGET_RE.match(target)
+    if not m:
+        return None
+    kind, num = m.group(1), int(m.group(2))
+    if not site:
+        if kind == "dual" and 1 <= num <= 5:
+            base = 10000 + num * 100
+            return base + 22, base + 80
+        if kind == "air" and 1 <= num <= 3:
+            base = 10500 + num * 100
+            return base + 22, base + 82
+    # 多站点或扩展编号：映射到 11000~19800 区间内固定槽位（每槽 100 端口）
+    slot = zlib.crc32(f"{site}:{target}".encode("utf-8")) % 88
+    base = 11000 + slot * 100
+    web_off = 80 if kind == "dual" else 82
+    return base + 22, base + web_off
 
 
 def compute_key_hash(plain_key: str) -> str:
@@ -219,6 +242,8 @@ def make_handler(
     default_version: str,
     public_url: str = "",
     releases_dir: Path | None = None,
+    frp_token: str = "",
+    tools_dir: Path | None = None,
 ):
     lock = threading.Lock()
     valid_tokens: dict[str, float] = {}
@@ -291,6 +316,15 @@ def make_handler(
         def _clear_fails(self, ip: str) -> None:
             with lock:
                 fail_records.pop(ip, None)
+
+        def _is_valid_install_token(self) -> bool:
+            tok = (self.headers.get("X-Install-Token") or "").strip()
+            if not tok:
+                return False
+            now = time.time()
+            with lock:
+                exp = valid_tokens.get(tok, 0.0)
+                return exp > now
 
         def _get_manifest(self, target: str, site: str = "") -> dict | None:
             base = self._base_url()
@@ -390,6 +424,74 @@ def make_handler(
                 self._send_json(200, self._health_payload(), head_only=head_only)
                 return
 
+            if path == "/api/tunnel-config":
+                if not self._is_valid_install_token():
+                    self._send_json(403, {"enabled": False, "error": "unauthorized"}, head_only=head_only)
+                    return
+                if not frp_token or tools_dir is None:
+                    self._send_json(200, {"enabled": False}, head_only=head_only)
+                    return
+                qs = parse_qs(urlparse(self.path).query)
+                target = (qs.get("target") or [""])[0].strip()
+                site = (qs.get("site") or [""])[0].strip()
+                arch = (qs.get("arch") or ["arm64"])[0].strip()
+                if arch not in ("arm64", "amd64") or not TARGET_RE.match(target):
+                    self._send_json(400, {"enabled": False, "error": "invalid_params"}, head_only=head_only)
+                    return
+                if site and resolve_site_dir(releases_dir, site) is None:
+                    self._send_json(400, {"enabled": False, "error": "invalid_site"}, head_only=head_only)
+                    return
+                ports = compute_tunnel_ports(target, site=site)
+                if not ports:
+                    self._send_json(400, {"enabled": False, "error": "invalid_target"}, head_only=head_only)
+                    return
+                frpc_gz = tools_dir / f"frpc-linux-{arch}.gz"
+                frpc_sha_file = tools_dir / f"frpc-linux-{arch}.sha256"
+                if not frpc_gz.is_file() or not frpc_sha_file.is_file():
+                    self._send_json(200, {"enabled": False, "reason": "frpc_binary_missing"}, head_only=head_only)
+                    return
+                base = self._base_url()
+                parsed_base = urlparse(base)
+                server_addr = parsed_base.hostname or "ota.ihmeng.cn"
+                server_port = parsed_base.port or (443 if parsed_base.scheme == "https" else 80)
+                proto = "wss" if parsed_base.scheme == "https" else "websocket"
+                proxy_prefix = f"{site}-{target}" if site else target
+                self._send_json(
+                    200,
+                    {
+                        "enabled": True,
+                        "server_addr": server_addr,
+                        "server_port": server_port,
+                        "protocol": proto,
+                        "token": frp_token,
+                        "proxy_prefix": proxy_prefix,
+                        "ssh_remote_port": ports[0],
+                        "web_remote_port": ports[1],
+                        "frpc_url": f"{base}/tools/frpc-linux-{arch}.gz",
+                        "frpc_sha256": frpc_sha_file.read_text(encoding="utf-8").strip().lower(),
+                    },
+                    head_only=head_only,
+                )
+                return
+
+            parts_top = [p for p in path.split("/") if p]
+            if len(parts_top) == 2 and parts_top[0] == "tools" and tools_dir is not None:
+                tfname = parts_top[1]
+                if SAFE_TOOL_RE.match(tfname):
+                    tpath = (tools_dir / tfname).resolve()
+                    if tpath.parent == tools_dir.resolve() and tpath.is_file():
+                        size = tpath.stat().st_size
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/gzip")
+                        self.send_header("Content-Length", str(size))
+                        self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+                        self.send_header("X-Content-Type-Options", "nosniff")
+                        self.end_headers()
+                        if not head_only:
+                            with tpath.open("rb") as fh:
+                                shutil.copyfileobj(fh, self.wfile, length=262144)
+                        return
+
             # 1. 一键安装脚本入口：
             #    /i, /install.sh -> 交互菜单选择节点
             #    /i/dual01 .. /i/dual99, /i/air01 .. /i/air99 -> 节点专属安装
@@ -468,10 +570,16 @@ def main() -> None:
     parser.add_argument("--public-url", default=os.environ.get("IHMENG_PUBLIC_URL", ""), help="公网基础地址，如 https://ota.ihmeng.cn")
     parser.add_argument("--releases-dir", default=os.environ.get("IHMENG_RELEASES_DIR", ""), help="云端发布目录（按节点存储）")
     parser.add_argument("--install-script", default=os.environ.get("IHMENG_INSTALL_SCRIPT", ""), help="install.sh 模板路径")
+    parser.add_argument("--frp-token", default=os.environ.get("IHMENG_FRP_TOKEN", ""), help="frp 隧道鉴权 Token（可选，配置后随首装自动下发）")
+    parser.add_argument("--tools-dir", default=os.environ.get("IHMENG_TOOLS_DIR", ""), help="frpc 等辅助工具包目录")
     args = parser.parse_args()
 
     script_path = resolve_install_script(args.install_script)
     releases_dir = Path(args.releases_dir).resolve() if args.releases_dir else None
+    tools_dir = Path(args.tools_dir).resolve() if args.tools_dir else (releases_dir.parent / "tools" if releases_dir else None)
+    if tools_dir is not None and not tools_dir.is_dir():
+        tools_dir = None
+    frp_token = args.frp_token.strip()
 
     if args.key_hash:
         expected_hash = args.key_hash.strip().lower()
@@ -495,7 +603,15 @@ def main() -> None:
 
     srv = ThreadingHTTPServer(
         (args.host, args.port),
-        make_handler(script_path, expected_hash, args.version, args.public_url, releases_dir),
+        make_handler(
+            script_path,
+            expected_hash,
+            args.version,
+            args.public_url,
+            releases_dir,
+            frp_token=frp_token,
+            tools_dir=tools_dir,
+        ),
     )
     try:
         srv.serve_forever()
